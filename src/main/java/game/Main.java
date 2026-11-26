@@ -1,0 +1,198 @@
+package game;
+
+import dev.langchain4j.model.chat.Capability;
+import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
+import game.engine.GameEngine;
+import game.engine.SpatialGraph;
+import game.gm.GameMasterService;
+import game.gm.GmTools;
+import game.gm.NarrativeMemory;
+import game.model.CompanionState;
+import game.model.GmTurnResult;
+import game.model.PlayerState;
+import game.repository.ItemRepository;
+import game.save.SaveManager;
+import org.jline.reader.EndOfFileException;
+import org.jline.reader.LineReader;
+import org.jline.reader.LineReaderBuilder;
+import org.jline.reader.UserInterruptException;
+import org.jline.terminal.Terminal;
+import org.jline.terminal.TerminalBuilder;
+import org.jline.utils.AttributedStringBuilder;
+import org.jline.utils.AttributedStyle;
+
+import java.io.IOException;
+import java.io.PrintWriter;
+import java.util.List;
+
+/**
+ * CLI entry point for Victorian RPG (London, 1888) powered by JLine 3 and LangChain4j.
+ */
+public class Main {
+
+    private static final String DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+
+    private static final AttributedStyle NARRATION_STYLE =
+            AttributedStyle.DEFAULT.foreground(AttributedStyle.WHITE);
+    private static final AttributedStyle COMPANION_LABEL_STYLE =
+            AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW).bold();
+    private static final AttributedStyle COMPANION_TEXT_STYLE =
+            AttributedStyle.DEFAULT.foreground(AttributedStyle.YELLOW);
+    private static final AttributedStyle NOTICE_STYLE =
+            AttributedStyle.DEFAULT.foreground(AttributedStyle.CYAN).faint();
+    private static final AttributedStyle SUBTLE_STYLE =
+            AttributedStyle.DEFAULT.foreground(AttributedStyle.WHITE).faint();
+
+    public static void main(String[] args) throws IOException {
+        ItemRepository itemRepository = new ItemRepository();
+        SpatialGraph spatialGraph = new SpatialGraph(itemRepository);
+        SaveManager saveManager = new SaveManager();
+        NarrativeMemory narrativeMemory = new NarrativeMemory();
+        PlayerState initialPlayer = GameEngine.defaultPlayer();
+        CompanionState arthur = GameEngine.defaultCompanion();
+
+        final GameEngine[] engineRef = new GameEngine[1];
+        GmTools gmTools = new GmTools(spatialGraph, itemRepository, () -> engineRef[0].getPlayer());
+
+        String apiKey = resolveApiKey();
+        GameMasterService gmService = buildGameMasterService(apiKey, gmTools);
+
+        GameEngine engine = new GameEngine(
+                itemRepository,
+                spatialGraph,
+                saveManager,
+                narrativeMemory,
+                initialPlayer,
+                arthur,
+                gmService
+        );
+        engineRef[0] = engine;
+
+        try (Terminal terminal = TerminalBuilder.builder().system(true).build()) {
+            LineReader reader = LineReaderBuilder.builder().terminal(terminal).build();
+            PrintWriter out = terminal.writer();
+
+            printNotice(out, "=== LONDON, NOVEMBER 1888 ===");
+            if (apiKey == null) {
+                printNotice(out, "[GEMINI_API_KEY not set — running in offline mode. "
+                        + "Meta-commands and navigation work; set GEMINI_API_KEY for live GM narration.]");
+            }
+            printNotice(out, "[Type /help for meta-commands (/quicksave, /quickload, /save, /load, /inventory, /quit)]");
+            out.println();
+
+            for (String line : engine.describeCurrentLocation()) {
+                printNarration(out, line);
+            }
+            printCompanion(out, arthur.name(), "Keep your collar turned up. Fog like pea-soup down by Wapping Basin.");
+            out.println();
+            out.flush();
+
+            runGameLoop(reader, out, engine);
+        }
+    }
+
+    private static void runGameLoop(LineReader reader, PrintWriter out, GameEngine engine) {
+        while (true) {
+            String input;
+            try {
+                input = reader.readLine("1888> ");
+            } catch (UserInterruptException | EndOfFileException e) {
+                printNotice(out, "[Session closed.]");
+                out.flush();
+                break;
+            }
+
+            GameEngine.TurnResponse response;
+            try {
+                response = engine.handleInput(input);
+            } catch (RuntimeException e) {
+                printNotice(out, "[Game Master error: " + e.getMessage() + "]");
+                out.flush();
+                continue;
+            }
+            for (String notice : response.notices()) {
+                printNotice(out, notice);
+            }
+
+            if (response.gmResult() != null) {
+                renderGmResult(out, engine.getCompanion().name(), response.gmResult());
+            }
+
+            out.flush();
+            if (response.shouldExit()) {
+                break;
+            }
+        }
+    }
+
+    private static void renderGmResult(PrintWriter out, String companionName, GmTurnResult result) {
+        if (!result.narration().isBlank()) {
+            printNarration(out, result.narration());
+        }
+        if (!result.sensoryCues().isEmpty()) {
+            printSubtle(out, "Sensory cues: " + String.join(" | ", result.sensoryCues()));
+        }
+        if (!result.companionDialogue().isBlank()) {
+            printCompanion(out, companionName, result.companionDialogue());
+        }
+        if (!result.suggestedActions().isEmpty()) {
+            printSubtle(out, "Suggested: " + String.join(" | ", result.suggestedActions()));
+        }
+        out.println();
+    }
+
+    private static void printNarration(PrintWriter out, String text) {
+        out.println(new AttributedStringBuilder().style(NARRATION_STYLE).append(text).toAnsi());
+    }
+
+    private static void printCompanion(PrintWriter out, String name, String speech) {
+        String formatted = new AttributedStringBuilder()
+                .style(COMPANION_LABEL_STYLE).append("[").append(name).append("]: ")
+                .style(COMPANION_TEXT_STYLE).append("\"").append(speech).append("\"")
+                .toAnsi();
+        out.println(formatted);
+    }
+
+    private static void printNotice(PrintWriter out, String text) {
+        out.println(new AttributedStringBuilder().style(NOTICE_STYLE).append(text).toAnsi());
+    }
+
+    private static void printSubtle(PrintWriter out, String text) {
+        out.println(new AttributedStringBuilder().style(SUBTLE_STYLE).append(text).toAnsi());
+    }
+
+    private static String resolveApiKey() {
+        String key = System.getenv("GEMINI_API_KEY");
+        if (key == null || key.isBlank()) {
+            key = System.getenv("GOOGLE_AI_GEMINI_API_KEY");
+        }
+        return (key == null || key.isBlank()) ? null : key.trim();
+    }
+
+    private static GameMasterService buildGameMasterService(String apiKey, GmTools gmTools) {
+        if (apiKey != null) {
+            String modelName = System.getenv("GEMINI_MODEL");
+            if (modelName == null || modelName.isBlank()) {
+                modelName = DEFAULT_GEMINI_MODEL;
+            }
+            ChatModel gemini = GoogleAiGeminiChatModel.builder()
+                    .apiKey(apiKey)
+                    .modelName(modelName.trim())
+                    .temperature(0.4)
+                    .supportedCapabilities(Capability.RESPONSE_FORMAT_JSON_SCHEMA)
+                    .build();
+            return GameMasterService.create(gemini, gmTools);
+        }
+
+        return (district, roomTitle, coordinates, roomDescription, exits, containers, floorItems,
+                playerHealth, playerShillings, playerInventory, companionName, companionArchetype,
+                companionDisposition, companionInventory, narrativeMemory, playerInput) -> new GmTurnResult(
+                "No GEMINI_API_KEY is configured, so the AI Referee cannot improvise '" + playerInput
+                        + "'. You remain in " + roomTitle + " (" + district + ").",
+                "Set GEMINI_API_KEY in your environment if you want me to weigh in, guv.",
+                List.of("damp brickwork", "lantern hiss"),
+                List.of("/inventory", "/quicksave", "/help")
+        );
+    }
+}

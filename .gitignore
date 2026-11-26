@@ -1,0 +1,7 @@
+target/
+saves/
+*.sav
+.env
+.DS_Store
+*.iml
+.idea/
