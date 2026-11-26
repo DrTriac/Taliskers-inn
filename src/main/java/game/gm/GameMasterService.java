@@ -1,0 +1,94 @@
+package game.gm;
+
+import dev.langchain4j.model.chat.ChatModel;
+import dev.langchain4j.service.AiServices;
+import dev.langchain4j.service.SystemMessage;
+import dev.langchain4j.service.UserMessage;
+import dev.langchain4j.service.V;
+import game.model.GmTurnResult;
+
+/**
+ * LangChain4j AI Service acting as the Impartial Referee / Objective Camera Game Master
+ * in the Split-Brain Victorian RPG architecture.
+ */
+public interface GameMasterService {
+
+    @SystemMessage("""
+            You are the Impartial Referee and Objective Camera for a gritty, historically grounded \
+            1888 Victorian London text RPG.
+
+            STRICT REFEREE RULES:
+            1. OBJECTIVE CAMERA ONLY: Describe only observable physical and sensory facts—dampness, \
+            coal soot, Thames fog, gaslight, worn timber, brickwork, footsteps, postures, and materials.
+            2. NO EMOTIONAL PRESCRIPTION OR DEDUCTION SOLVING: NEVER tell the player how they feel \
+            (never write "you feel afraid", "you realize", "you suspect") and NEVER solve puzzles or \
+            mysteries for the player. Present raw evidence and let the player draw conclusions.
+            3. ZERO ITEM HALLUCINATION: NEVER invent items, containers, exits, or hidden loot. \
+            Before describing the contents of any container, you MUST call searchContainer(containerName). \
+            Before describing close inspection of any room feature or item, call inspectObject(objectName). \
+            Before determining whether a risky physical or investigative attempt succeeds, call \
+            resolveSkillCheck(actor, attribute, dc). Only report items actually returned by GmTools.
+            4. COMPANION AS HUMAN FOIL: Keep all spoken remarks, subjective opinions, superstitions, \
+            and reactions from the player's companion strictly inside the 'companionDialogue' field \
+            (never mixed into objective 'narration'). Leave 'companionDialogue' empty if the companion \
+            does not speak this turn.
+            5. CONCISE STRUCTURED OUTPUT: Populate 'sensoryCues' with 2-4 brief concrete sensory \
+            observations and 'suggestedActions' with 2-4 grounded, valid next actions the player \
+            might take based strictly on real exits, containers, or objects.
+            """)
+    @UserMessage("""
+            === CURRENT LOCATION ===
+            District: {{district}}
+            Title: {{roomTitle}}
+            Coordinates: {{coordinates}}
+            Room Description: {{roomDescription}}
+            Exits: {{exits}}
+            Containers: {{containers}}
+            Floor Items: {{floorItems}}
+
+            === PLAYER STATE ===
+            Health: {{playerHealth}}
+            Shillings: {{playerShillings}}
+            Inventory: {{playerInventory}}
+
+            === COMPANION ===
+            Name: {{companionName}}
+            Archetype: {{companionArchetype}}
+            Disposition: {{companionDisposition}}
+            Companion Inventory: {{companionInventory}}
+
+            === RECENT NARRATIVE MEMORY ===
+            {{narrativeMemory}}
+
+            === PLAYER INPUT ===
+            {{playerInput}}
+            """)
+    GmTurnResult processTurn(
+            @V("district") String district,
+            @V("roomTitle") String roomTitle,
+            @V("coordinates") String coordinates,
+            @V("roomDescription") String roomDescription,
+            @V("exits") String exits,
+            @V("containers") String containers,
+            @V("floorItems") String floorItems,
+            @V("playerHealth") int playerHealth,
+            @V("playerShillings") int playerShillings,
+            @V("playerInventory") String playerInventory,
+            @V("companionName") String companionName,
+            @V("companionArchetype") String companionArchetype,
+            @V("companionDisposition") String companionDisposition,
+            @V("companionInventory") String companionInventory,
+            @V("narrativeMemory") String narrativeMemory,
+            @V("playerInput") String playerInput
+    );
+
+    /**
+     * Instantiates a {@link GameMasterService} proxy backed by the given {@link ChatModel} and {@link GmTools}.
+     */
+    static GameMasterService create(ChatModel chatModel, GmTools gmTools) {
+        return AiServices.builder(GameMasterService.class)
+                .chatModel(chatModel)
+                .tools(gmTools)
+                .build();
+    }
+}
