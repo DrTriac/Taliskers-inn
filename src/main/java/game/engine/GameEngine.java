@@ -106,6 +106,18 @@ public class GameEngine {
         return player;
     }
 
+    /**
+     * Teleports the player to new coordinates, preserving health, shillings, and inventory.
+     */
+    public void teleportPlayer(int x, int y, int z) {
+        this.player = new PlayerState(
+                player.health(),
+                player.shillings(),
+                player.inventory(),
+                x, y, z
+        );
+    }
+
     public CompanionState getCompanion() {
         return companion;
     }

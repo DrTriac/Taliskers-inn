@@ -13,6 +13,10 @@ import game.model.GmTurnResult;
 import game.model.PlayerState;
 import game.repository.ItemRepository;
 import game.save.SaveManager;
+import game.world.GeminiWorldProposer;
+import game.world.NodeStore;
+import game.world.WorldAgent;
+import game.world.WorldNode;
 import org.jline.reader.EndOfFileException;
 import org.jline.reader.LineReader;
 import org.jline.reader.LineReaderBuilder;
@@ -25,6 +29,7 @@ import org.jline.utils.AttributedStyle;
 import java.io.IOException;
 import java.io.PrintWriter;
 import java.util.List;
+import java.util.Optional;
 
 /**
  * CLI entry point for Victorian RPG (London, 1888) powered by JLine 3 and LangChain4j.
@@ -58,6 +63,17 @@ public class Main {
         String apiKey = resolveApiKey();
         GameMasterService gmService = buildGameMasterService(apiKey, gmTools);
 
+        // World generation agent (LLM-powered cartography)
+        NodeStore nodeStore = new NodeStore("data/world_nodes.jsonl");
+        WorldAgent worldAgent;
+        try {
+            worldAgent = new WorldAgent(nodeStore, new GeminiWorldProposer());
+            System.out.println("[WorldAgent ready — LLM mode | nodes: " + worldAgent.nodeCount() + "]");
+        } catch (IllegalStateException e) {
+            worldAgent = new WorldAgent(nodeStore, null);
+            System.out.println("[WorldAgent ready — template mode (no GEMINI_API_KEY) | nodes: " + worldAgent.nodeCount() + "]");
+        }
+
         GameEngine engine = new GameEngine(
                 itemRepository,
                 spatialGraph,
@@ -88,11 +104,11 @@ public class Main {
             out.println();
             out.flush();
 
-            runGameLoop(reader, out, engine);
+            runGameLoop(reader, out, engine, worldAgent);
         }
     }
 
-    private static void runGameLoop(LineReader reader, PrintWriter out, GameEngine engine) {
+    private static void runGameLoop(LineReader reader, PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
         while (true) {
             String input;
             try {
@@ -101,6 +117,23 @@ public class Main {
                 printNotice(out, "[Session closed.]");
                 out.flush();
                 break;
+            }
+
+            // --- WorldAgent commands (intercepted before the engine) ---
+            if (input != null && input.startsWith("/")) {
+                WorldAgent.TurnResult result = handleWorldAgentCommand(input, out, engine, worldAgent);
+                if (result.handled()) {
+                    if (!result.notices().isEmpty()) {
+                        for (String notice : result.notices()) {
+                            printNotice(out, notice);
+                        }
+                        out.flush();
+                    }
+                    if (result.shouldExit()) {
+                        break;
+                    }
+                    continue;
+                }
             }
 
             GameEngine.TurnResponse response;
@@ -195,4 +228,177 @@ public class Main {
                 List.of("/inventory", "/quicksave", "/help")
         );
     }
+
+    /* --------------------------------------------------------------- WorldAgent CLI commands */
+
+    private static WorldAgent.TurnResult handleWorldAgentCommand(
+            String input, PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
+
+        String[] parts = input.trim().split("\\s+", 2);
+        String cmd = parts[0].toLowerCase(java.util.Locale.ROOT);
+        String arg = parts.length > 1 ? parts[1].trim() : "";
+
+        return switch (cmd) {
+            case "/travel" -> handleTravel(arg, out, engine, worldAgent);
+            case "/teleport" -> handleTeleport(arg, out, engine, worldAgent);
+            case "/ask" -> handleAsk(out, engine, worldAgent);
+            case "/whereami" -> handleWhereami(out, engine, worldAgent);
+            case "/world" -> handleWorldStats(out, worldAgent);
+            default -> WorldAgent.TurnResult.unhandled();
+        };
+    }
+
+    private static WorldAgent.TurnResult handleTravel(
+            String destination, PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
+
+        if (destination.isBlank()) {
+            return WorldAgent.TurnResult.handled(List.of("[Usage: /travel <place>]"));
+        }
+
+        Optional<WorldNode> target = worldAgent.allNodes().stream()
+                .filter(n -> n.name().equalsIgnoreCase(destination))
+                .findFirst();
+
+        if (target.isEmpty()) {
+            return WorldAgent.TurnResult.handled(List.of(
+                    "[You don't know any place called '" + destination + "'.]"
+            ));
+        }
+
+        WorldNode node = target.get();
+
+        if (worldAgent.isVisited(node.id())) {
+            engine.teleportPlayer(node.x(), node.y(), node.z());
+            worldAgent.toRoomNode(node.id()).ifPresent(engine.getSpatialGraph()::addRoom);
+            printNarration(out, "[You step back into " + node.name() + ".]");
+            for (String line : engine.describeCurrentLocation()) {
+                printNarration(out, line);
+            }
+            return WorldAgent.TurnResult.handled(List.of());
+        }
+
+        if (worldAgent.isDiscovered(node.id())) {
+            Optional<WorldNode> step = worldAgent.generateStreetByStreetPath(engine.getPlayer(), node);
+            if (step.isEmpty()) {
+                return WorldAgent.TurnResult.handled(List.of(
+                        "[The way to " + destination + " is blocked. Try another route.]"
+                ));
+            }
+            WorldNode next = step.get();
+            worldAgent.toRoomNode(next.id()).ifPresent(engine.getSpatialGraph()::addRoom);
+            engine.teleportPlayer(next.x(), next.y(), next.z());
+            printNarration(out, "[You walk toward " + destination + ", arriving at " + next.name() + ".]");
+            for (String line : engine.describeCurrentLocation()) {
+                printNarration(out, line);
+            }
+            return WorldAgent.TurnResult.handled(List.of());
+        }
+
+        return WorldAgent.TurnResult.handled(List.of(
+                "[You've never heard of '" + destination + "'. Ask someone on the street (/ask) to learn about it.]"
+        ));
+    }
+
+    private static WorldAgent.TurnResult handleTeleport(
+            String destination, PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
+
+        if (destination.isBlank()) {
+            return WorldAgent.TurnResult.handled(List.of("[Usage: /teleport <place>]"));
+        }
+
+        Optional<WorldNode> target = worldAgent.allNodes().stream()
+                .filter(n -> n.name().equalsIgnoreCase(destination))
+                .findFirst();
+
+        if (target.isEmpty()) {
+            return WorldAgent.TurnResult.handled(List.of(
+                    "[You don't know any place called '" + destination + "'.]"
+            ));
+        }
+
+        WorldNode node = target.get();
+        if (!worldAgent.isVisited(node.id())) {
+            return WorldAgent.TurnResult.handled(List.of(
+                    "[You can't teleport somewhere you haven't visited. Travel there first, or use /travel.]"
+            ));
+        }
+
+        engine.teleportPlayer(node.x(), node.y(), node.z());
+        worldAgent.toRoomNode(node.id()).ifPresent(engine.getSpatialGraph()::addRoom);
+        printNarration(out, "[You vanish into the fog and reappear at " + node.name() + ".]");
+        for (String line : engine.describeCurrentLocation()) {
+            printNarration(out, line);
+        }
+        return WorldAgent.TurnResult.handled(List.of());
+    }
+
+    private static WorldAgent.TurnResult handleAsk(
+            PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
+
+        Optional<WorldNode> rumor = worldAgent.allNodes().stream()
+                .filter(n -> !n.discovered() && !n.visited())
+                .filter(n -> {
+                    int dx = Math.abs(n.x() - engine.getPlayer().x());
+                    int dy = Math.abs(n.y() - engine.getPlayer().y());
+                    return dx <= 3 && dy <= 3;
+                })
+                .findFirst();
+
+        if (rumor.isEmpty()) {
+            return WorldAgent.TurnResult.handled(List.of(
+                    "[You ask around, but nobody knows of any new places nearby.]"
+            ));
+        }
+
+        WorldNode node = rumor.get();
+        worldAgent.discover(node.id());
+        printNarration(out, "[A street vendor tells you about '" + node.name() + "' — " + node.description() + "]");
+        return WorldAgent.TurnResult.handled(List.of(
+                "[You can now travel there street-by-street with /travel " + node.name() + "]"
+        ));
+    }
+
+    private static WorldAgent.TurnResult handleWhereami(
+            PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
+
+        game.model.PlayerState p = engine.getPlayer();
+        Optional<WorldNode> here = worldAgent.findNodeAt(p.x(), p.y(), p.z());
+
+        List<String> lines = new java.util.ArrayList<>();
+        lines.add("[You are at (" + p.x() + ", " + p.y() + ", " + p.z() + ")]");
+        here.ifPresent(n -> lines.add("  Place: " + n.name() + " (" + n.layer().label() + ")"));
+
+        List<WorldNode> nearby = worldAgent.allNodes().stream()
+                .filter(n -> n.discovered() || n.visited())
+                .filter(n -> {
+                    int dx = Math.abs(n.x() - p.x());
+                    int dy = Math.abs(n.y() - p.y());
+                    return (dx > 0 || dy > 0) && dx <= 2 && dy <= 2;
+                })
+                .toList();
+
+        if (!nearby.isEmpty()) {
+            lines.add("  Nearby known places:");
+            for (WorldNode n : nearby) {
+                lines.add("    - " + n.name() + " (" + (worldAgent.isVisited(n.id()) ? "visited" : "heard of") + ")");
+            }
+        }
+
+        return WorldAgent.TurnResult.handled(lines);
+    }
+
+    private static WorldAgent.TurnResult handleWorldStats(
+            PrintWriter out, WorldAgent worldAgent) {
+
+        int total = worldAgent.nodeCount();
+        int visited = (int) worldAgent.allNodes().stream().filter(WorldNode::visited).count();
+        int discovered = (int) worldAgent.allNodes().stream()
+                .filter(n -> n.discovered() && !n.visited()).count();
+        int unknown = total - visited - discovered;
+
+        return WorldAgent.TurnResult.handled(List.of(
+                "[World: " + total + " nodes | " + visited + " visited | " + discovered + " heard of | " + unknown + " unknown]"
+        ));
+    }
+
 }
