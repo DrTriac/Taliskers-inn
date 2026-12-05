@@ -119,23 +119,6 @@ public class Main {
                 break;
             }
 
-            // --- WorldAgent commands (intercepted before the engine) ---
-            if (input != null && input.startsWith("/")) {
-                WorldAgent.TurnResult result = handleWorldAgentCommand(input, out, engine, worldAgent);
-                if (result.handled()) {
-                    if (!result.notices().isEmpty()) {
-                        for (String notice : result.notices()) {
-                            printNotice(out, notice);
-                        }
-                        out.flush();
-                    }
-                    if (result.shouldExit()) {
-                        break;
-                    }
-                    continue;
-                }
-            }
-
             GameEngine.TurnResponse response;
             try {
                 response = engine.handleInput(input);
@@ -150,6 +133,11 @@ public class Main {
 
             if (response.gmResult() != null) {
                 renderGmResult(out, engine.getCompanion().name(), response.gmResult());
+
+                // Natural-language travel intent from the GM (e.g. "let's go to Whitechapel")
+                if (response.gmResult().hasTravelIntent()) {
+                    handleTravelIntent(response.gmResult().travelIntent(), out, engine, worldAgent);
+                }
             }
 
             out.flush();
@@ -225,34 +213,24 @@ public class Main {
                         + "'. You remain in " + roomTitle + " (" + district + ").",
                 "Set GEMINI_API_KEY in your environment if you want me to weigh in, guv.",
                 List.of("damp brickwork", "lantern hiss"),
-                List.of("/inventory", "/quicksave", "/help")
+                List.of("/inventory", "/quicksave", "/help"),
+                ""
         );
     }
 
-    /* --------------------------------------------------------------- WorldAgent CLI commands */
+    /* --------------------------------------------------------------- Travel intent from natural language */
 
-    private static WorldAgent.TurnResult handleWorldAgentCommand(
-            String input, PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
-
-        String[] parts = input.trim().split("\\s+", 2);
-        String cmd = parts[0].toLowerCase(java.util.Locale.ROOT);
-        String arg = parts.length > 1 ? parts[1].trim() : "";
-
-        return switch (cmd) {
-            case "/travel" -> handleTravel(arg, out, engine, worldAgent);
-            case "/teleport" -> handleTeleport(arg, out, engine, worldAgent);
-            case "/ask" -> handleAsk(out, engine, worldAgent);
-            case "/whereami" -> handleWhereami(out, engine, worldAgent);
-            case "/world" -> handleWorldStats(out, worldAgent);
-            default -> WorldAgent.TurnResult.unhandled();
-        };
-    }
-
-    private static WorldAgent.TurnResult handleTravel(
+    /**
+     * Resolves a travel destination named by the Game Master after detecting natural-language
+     * intent (e.g. "let's go to Whitechapel"). Visited places can be teleported to;
+     * discovered places are approached street-by-street; unknown places require hearing
+     * about them first.
+     */
+    private static void handleTravelIntent(
             String destination, PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
 
-        if (destination.isBlank()) {
-            return WorldAgent.TurnResult.handled(List.of("[Usage: /travel <place>]"));
+        if (destination == null || destination.isBlank()) {
+            return;
         }
 
         Optional<WorldNode> target = worldAgent.allNodes().stream()
@@ -260,9 +238,8 @@ public class Main {
                 .findFirst();
 
         if (target.isEmpty()) {
-            return WorldAgent.TurnResult.handled(List.of(
-                    "[You don't know any place called '" + destination + "'.]"
-            ));
+            printNotice(out, "[You don't know any place called '" + destination + "'.]");
+            return;
         }
 
         WorldNode node = target.get();
@@ -274,15 +251,14 @@ public class Main {
             for (String line : engine.describeCurrentLocation()) {
                 printNarration(out, line);
             }
-            return WorldAgent.TurnResult.handled(List.of());
+            return;
         }
 
         if (worldAgent.isDiscovered(node.id())) {
             Optional<WorldNode> step = worldAgent.generateStreetByStreetPath(engine.getPlayer(), node);
             if (step.isEmpty()) {
-                return WorldAgent.TurnResult.handled(List.of(
-                        "[The way to " + destination + " is blocked. Try another route.]"
-                ));
+                printNotice(out, "[The way to " + destination + " is blocked. Try another route.]");
+                return;
             }
             WorldNode next = step.get();
             worldAgent.toRoomNode(next.id()).ifPresent(engine.getSpatialGraph()::addRoom);
@@ -291,114 +267,10 @@ public class Main {
             for (String line : engine.describeCurrentLocation()) {
                 printNarration(out, line);
             }
-            return WorldAgent.TurnResult.handled(List.of());
+            return;
         }
 
-        return WorldAgent.TurnResult.handled(List.of(
-                "[You've never heard of '" + destination + "'. Ask someone on the street (/ask) to learn about it.]"
-        ));
-    }
-
-    private static WorldAgent.TurnResult handleTeleport(
-            String destination, PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
-
-        if (destination.isBlank()) {
-            return WorldAgent.TurnResult.handled(List.of("[Usage: /teleport <place>]"));
-        }
-
-        Optional<WorldNode> target = worldAgent.allNodes().stream()
-                .filter(n -> n.name().equalsIgnoreCase(destination))
-                .findFirst();
-
-        if (target.isEmpty()) {
-            return WorldAgent.TurnResult.handled(List.of(
-                    "[You don't know any place called '" + destination + "'.]"
-            ));
-        }
-
-        WorldNode node = target.get();
-        if (!worldAgent.isVisited(node.id())) {
-            return WorldAgent.TurnResult.handled(List.of(
-                    "[You can't teleport somewhere you haven't visited. Travel there first, or use /travel.]"
-            ));
-        }
-
-        engine.teleportPlayer(node.x(), node.y(), node.z());
-        worldAgent.toRoomNode(node.id()).ifPresent(engine.getSpatialGraph()::addRoom);
-        printNarration(out, "[You vanish into the fog and reappear at " + node.name() + ".]");
-        for (String line : engine.describeCurrentLocation()) {
-            printNarration(out, line);
-        }
-        return WorldAgent.TurnResult.handled(List.of());
-    }
-
-    private static WorldAgent.TurnResult handleAsk(
-            PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
-
-        Optional<WorldNode> rumor = worldAgent.allNodes().stream()
-                .filter(n -> !n.discovered() && !n.visited())
-                .filter(n -> {
-                    int dx = Math.abs(n.x() - engine.getPlayer().x());
-                    int dy = Math.abs(n.y() - engine.getPlayer().y());
-                    return dx <= 3 && dy <= 3;
-                })
-                .findFirst();
-
-        if (rumor.isEmpty()) {
-            return WorldAgent.TurnResult.handled(List.of(
-                    "[You ask around, but nobody knows of any new places nearby.]"
-            ));
-        }
-
-        WorldNode node = rumor.get();
-        worldAgent.discover(node.id());
-        printNarration(out, "[A street vendor tells you about '" + node.name() + "' — " + node.description() + "]");
-        return WorldAgent.TurnResult.handled(List.of(
-                "[You can now travel there street-by-street with /travel " + node.name() + "]"
-        ));
-    }
-
-    private static WorldAgent.TurnResult handleWhereami(
-            PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
-
-        game.model.PlayerState p = engine.getPlayer();
-        Optional<WorldNode> here = worldAgent.findNodeAt(p.x(), p.y(), p.z());
-
-        List<String> lines = new java.util.ArrayList<>();
-        lines.add("[You are at (" + p.x() + ", " + p.y() + ", " + p.z() + ")]");
-        here.ifPresent(n -> lines.add("  Place: " + n.name() + " (" + n.layer().label() + ")"));
-
-        List<WorldNode> nearby = worldAgent.allNodes().stream()
-                .filter(n -> n.discovered() || n.visited())
-                .filter(n -> {
-                    int dx = Math.abs(n.x() - p.x());
-                    int dy = Math.abs(n.y() - p.y());
-                    return (dx > 0 || dy > 0) && dx <= 2 && dy <= 2;
-                })
-                .toList();
-
-        if (!nearby.isEmpty()) {
-            lines.add("  Nearby known places:");
-            for (WorldNode n : nearby) {
-                lines.add("    - " + n.name() + " (" + (worldAgent.isVisited(n.id()) ? "visited" : "heard of") + ")");
-            }
-        }
-
-        return WorldAgent.TurnResult.handled(lines);
-    }
-
-    private static WorldAgent.TurnResult handleWorldStats(
-            PrintWriter out, WorldAgent worldAgent) {
-
-        int total = worldAgent.nodeCount();
-        int visited = (int) worldAgent.allNodes().stream().filter(WorldNode::visited).count();
-        int discovered = (int) worldAgent.allNodes().stream()
-                .filter(n -> n.discovered() && !n.visited()).count();
-        int unknown = total - visited - discovered;
-
-        return WorldAgent.TurnResult.handled(List.of(
-                "[World: " + total + " nodes | " + visited + " visited | " + discovered + " heard of | " + unknown + " unknown]"
-        ));
+        printNotice(out, "[You've never heard of '" + destination + "'. Ask someone on the street about it.]");
     }
 
 }

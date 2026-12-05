@@ -38,7 +38,7 @@ class GameEngineTest {
         AtomicInteger llmCalls = new AtomicInteger();
         GameMasterService countingGm = (d, rt, c, rd, e, cnt, fi, hp, sh, inv, cn, ca, cd, ci, nm, in) -> {
             llmCalls.incrementAndGet();
-            return new GmTurnResult("ok", "", List.of(), List.of());
+            return new GmTurnResult("ok", "", List.of(), List.of(), "");
         };
 
         GameEngine engine = new GameEngine(
@@ -92,7 +92,8 @@ class GameEngineTest {
                     "Rust flakes away as the locker lid groans open.",
                     "Easy now—mind the hinges don't wake half of Wapping.",
                     List.of("metallic screech", "smell of damp tallow"),
-                    List.of("search rusted_locker")
+                    List.of("search rusted_locker"),
+                    ""
             );
         };
 

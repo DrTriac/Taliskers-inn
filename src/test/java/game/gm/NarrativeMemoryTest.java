@@ -21,7 +21,8 @@ class NarrativeMemoryTest {
                     "Narration " + i,
                     "Dialogue " + i,
                     List.of("cue"),
-                    List.of("action")
+                    List.of("action"),
+                    ""
             );
             memory.recordTurn("Input " + i, result);
         }

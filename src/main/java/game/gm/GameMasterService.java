@@ -34,7 +34,13 @@ public interface GameMasterService {
             does not speak this turn.
             5. CONCISE STRUCTURED OUTPUT: Populate 'sensoryCues' with 2-4 brief concrete sensory \
             observations and 'suggestedActions' with 2-4 grounded, valid next actions the player \
-            might take based strictly on real exits, containers, or objects.
+            might take based strictly on real exits, containers, or objects.\
+            6. TRAVEL INTENT DETECTION: If the player expresses a desire to go to, visit, travel to, \
+            or reach a specific named location (e.g. "let's go to Whitechapel", "I want to see the \
+            docks", "take me to the warehouse"), populate the 'travelIntent' field with just the \
+            destination name. If the player wants to learn about a place before going there, mention \
+            it in narration and suggest asking about it in suggestedActions. If there is no travel \
+            intent, leave 'travelIntent' empty.
             """)
     @UserMessage("""
             === CURRENT LOCATION ===

@@ -61,7 +61,8 @@ class StateRecordsTest {
                 "Fog curls around the iron railings.",
                 "Best keep your lantern shuttered.",
                 List.of("smell of coal smoke", "distant hansom wheels"),
-                List.of("examine oak_desk", "go north")
+                List.of("examine oak_desk", "go north"),
+                ""
         );
 
         PlayerState decodedPlayer = objectMapper.readValue(objectMapper.writeValueAsString(player), PlayerState.class);
