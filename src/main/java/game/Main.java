@@ -3,6 +3,7 @@ package game;
 import dev.langchain4j.model.chat.Capability;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
+import dev.langchain4j.model.openai.OpenAiChatModel;
 import game.engine.GameEngine;
 import game.engine.SpatialGraph;
 import game.gm.GameMasterService;
@@ -15,6 +16,7 @@ import game.repository.ItemRepository;
 import game.save.SaveManager;
 import game.world.GeminiWorldProposer;
 import game.world.NodeStore;
+import game.world.OpenAiWorldProposer;
 import game.world.WorldAgent;
 import game.world.WorldNode;
 import org.jline.reader.EndOfFileException;
@@ -36,7 +38,8 @@ import java.util.Optional;
  */
 public class Main {
 
-    private static final String DEFAULT_GEMINI_MODEL = "gemini-3.8-flash";
+    private static final String DEFAULT_OPENAI_MODEL = "gpt-4o-mini";
+    private static final String DEFAULT_GEMINI_MODEL = "gemini-3.5-flash-lite";
 
     private static final AttributedStyle NARRATION_STYLE =
             AttributedStyle.DEFAULT.foreground(AttributedStyle.WHITE);
@@ -67,11 +70,46 @@ public class Main {
         NodeStore nodeStore = new NodeStore("data/world_nodes.jsonl");
         WorldAgent worldAgent;
         try {
-            worldAgent = new WorldAgent(nodeStore, new GeminiWorldProposer());
-            System.out.println("[WorldAgent ready — LLM mode | nodes: " + worldAgent.nodeCount() + "]");
+            worldAgent = new WorldAgent(nodeStore,
+                    isOpenAiKey() ? new OpenAiWorldProposer() : new GeminiWorldProposer());
+            System.out.println("[WorldAgent ready — LLM mode ("
+                    + (isOpenAiKey() ? "OpenAI" : "Gemini") + ") | nodes: " + worldAgent.nodeCount() + "]");
         } catch (IllegalStateException e) {
             worldAgent = new WorldAgent(nodeStore, null);
-            System.out.println("[WorldAgent ready — template mode (no GEMINI_API_KEY) | nodes: " + worldAgent.nodeCount() + "]");
+            System.out.println("[WorldAgent ready — template mode (no API key) | nodes: " + worldAgent.nodeCount() + "]");
+        }
+
+        // API health check — verify LLM connectivity before launching
+        if (apiKey != null) {
+            String provider = isOpenAiKey() ? "OpenAI" : "Gemini";
+            System.out.print("[Checking " + provider + " API connectivity...]");
+            try {
+                ChatModel healthCheck;
+                if (isOpenAiKey()) {
+                    String modelName = System.getenv("OPENAI_MODEL");
+                    healthCheck = OpenAiChatModel.builder()
+                            .apiKey(apiKey)
+                            .modelName(modelName != null && !modelName.isBlank() ? modelName.trim() : DEFAULT_OPENAI_MODEL)
+                            .build();
+                } else {
+                    String modelName = System.getenv("GEMINI_MODEL");
+                    healthCheck = GoogleAiGeminiChatModel.builder()
+                            .apiKey(apiKey)
+                            .modelName(modelName != null && !modelName.isBlank() ? modelName.trim() : DEFAULT_GEMINI_MODEL)
+                            .build();
+                }
+                String response = healthCheck.chat("Reply with exactly: OK");
+                if (response != null && response.contains("OK")) {
+                    System.out.println(" ✓ Connected");
+                } else {
+                    System.out.println(" ⚠ Unexpected response: " + response);
+                }
+            } catch (Exception e) {
+                System.out.println(" ✗ FAILED");
+                System.err.println(provider + " API error: " + e.getMessage());
+                System.err.println("Check your API key and model environment variables.");
+                System.exit(1);
+            }
         }
 
         GameEngine engine = new GameEngine(
@@ -91,8 +129,8 @@ public class Main {
 
             printNotice(out, "=== LONDON, NOVEMBER 1888 ===");
             if (apiKey == null) {
-                printNotice(out, "[GEMINI_API_KEY not set — running in offline mode. "
-                        + "Meta-commands and navigation work; set GEMINI_API_KEY for live GM narration.]");
+                printNotice(out, "[No API key set — running in offline mode. "
+                        + "Meta-commands and navigation work; set OPENAI_API_KEY or GEMINI_API_KEY for live GM narration.]");
             }
             printNotice(out, "[Type /help for meta-commands (/quicksave, /quickload, /save, /load, /inventory, /quit)]");
             out.println();
@@ -184,34 +222,59 @@ public class Main {
     }
 
     private static String resolveApiKey() {
-        String key = System.getenv("GEMINI_API_KEY");
-        if (key == null || key.isBlank()) {
-            key = System.getenv("GOOGLE_AI_GEMINI_API_KEY");
+        // Prefer OpenAI; fall back to Gemini
+        String key = System.getenv("OPENAI_API_KEY");
+        if (key != null && !key.isBlank()) {
+            return key.trim();
         }
+        key = System.getenv("GEMINI_API_KEY");
+        if (key != null && !key.isBlank()) {
+            return key.trim();
+        }
+        key = System.getenv("GOOGLE_AI_GEMINI_API_KEY");
         return (key == null || key.isBlank()) ? null : key.trim();
+    }
+
+    /** Returns true if the resolved API key is for OpenAI. */
+    private static boolean isOpenAiKey() {
+        String key = System.getenv("OPENAI_API_KEY");
+        return key != null && !key.isBlank();
     }
 
     private static GameMasterService buildGameMasterService(String apiKey, GmTools gmTools) {
         if (apiKey != null) {
-            String modelName = System.getenv("GEMINI_MODEL");
-            if (modelName == null || modelName.isBlank()) {
-                modelName = DEFAULT_GEMINI_MODEL;
+            ChatModel chatModel;
+            if (isOpenAiKey()) {
+                String modelName = System.getenv("OPENAI_MODEL");
+                if (modelName == null || modelName.isBlank()) {
+                    modelName = DEFAULT_OPENAI_MODEL;
+                }
+                chatModel = OpenAiChatModel.builder()
+                        .apiKey(apiKey)
+                        .modelName(modelName.trim())
+                        .temperature(0.4)
+                        .build();
+            } else {
+                String modelName = System.getenv("GEMINI_MODEL");
+                if (modelName == null || modelName.isBlank()) {
+                    modelName = DEFAULT_GEMINI_MODEL;
+                }
+                chatModel = GoogleAiGeminiChatModel.builder()
+                        .apiKey(apiKey)
+                        .modelName(modelName.trim())
+                        .temperature(0.4)
+                        .supportedCapabilities(Capability.RESPONSE_FORMAT_JSON_SCHEMA)
+                        .build();
             }
-            ChatModel gemini = GoogleAiGeminiChatModel.builder()
-                    .apiKey(apiKey)
-                    .modelName(modelName.trim())
-                    .temperature(0.4)
-                    .supportedCapabilities(Capability.RESPONSE_FORMAT_JSON_SCHEMA)
-                    .build();
-            return GameMasterService.create(gemini, gmTools);
+            return GameMasterService.create(chatModel, gmTools);
         }
 
         return (district, roomTitle, coordinates, roomDescription, exits, containers, floorItems,
                 playerHealth, playerShillings, playerInventory, companionName, companionArchetype,
                 companionDisposition, companionInventory, narrativeMemory, playerInput) -> new GmTurnResult(
-                "No GEMINI_API_KEY is configured, so the AI Referee cannot improvise '" + playerInput
+                "No API key is configured, so the AI Referee cannot improvise '" + playerInput
                         + "'. You remain in " + roomTitle + " (" + district + ").",
-                "Set GEMINI_API_KEY in your environment if you want me to weigh in, guv.",
+                "Set OPENAI_API_KEY or GEMINI_API_KEY in your environment if you want me to weigh in, guv.",
                 List.of("damp brickwork", "lantern hiss"),
                 List.of("/inventory", "/quicksave", "/help"),
                 ""

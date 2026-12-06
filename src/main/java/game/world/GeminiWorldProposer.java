@@ -25,7 +25,7 @@ public class GeminiWorldProposer implements Function<String, Optional<String>> {
         }
         String modelName = System.getenv("GEMINI_MODEL");
         if (modelName == null || modelName.isBlank()) {
-            modelName = "gemini-3.8-flash";
+            modelName = "gemini-3.5-flash-lite";
         }
         this.model = GoogleAiGeminiChatModel.builder()
             .apiKey(key)
