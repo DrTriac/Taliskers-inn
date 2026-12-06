@@ -477,5 +477,175 @@ public class WorldAgent {
             return new TurnResult(true, notices, true);
         }
     }
+    /* --------------------------------------------------------------- unified travel resolution */
+
+    /**
+     * Outcome of resolving a travel intent.
+     *
+     * @param arrivedAt        the node the player ends up standing on
+     * @param teleported       true if the player had already visited (instant return)
+     * @param newlyGenerated   true if the destination did not exist and was generated now
+     */
+    public record TravelResult(WorldNode arrivedAt, boolean teleported, boolean newlyGenerated) {}
+
+    /**
+     * Resolves a natural-language destination into actual movement.
+     * <ul>
+     *   <li>Matches an existing standable place by fuzzy name and, if visited, teleports.</li>
+     *   <li>Otherwise generates the named destination adjacent to the player and walks them there.</li>
+     * </ul>
+     * Naming a place (or seeing it on a map / hearing it from a companion) counts as knowing it,
+     * so the world generates on demand instead of rejecting the request.
+     */
+    public Optional<TravelResult> travelTo(String destinationName, PlayerState player) {
+        if (destinationName == null || destinationName.isBlank()) {
+            return Optional.empty();
+        }
+
+        WorldNode current = ensureCurrentNode(player);
+
+        Optional<WorldNode> match = findStandableByName(destinationName);
+        if (match.isPresent()) {
+            WorldNode target = match.get();
+            if (isVisited(target.id())) {
+                return Optional.of(new TravelResult(target, true, false));
+            }
+            discover(target.id());
+            teleportTo(target.id());
+            return Optional.of(new TravelResult(target, false, false));
+        }
+
+        WorldNode created = createNamedDestination(destinationName, current);
+        if (created == null) {
+            return Optional.empty();
+        }
+        return Optional.of(new TravelResult(created, false, true));
+    }
+
+    /**
+     * Fuzzy-matches a standable (ROOM/STREET) node by name: normalized equality first,
+     * then substring containment. "the docks" matches "Docks" or "London Docks".
+     */
+    public Optional<WorldNode> findStandableByName(String name) {
+        String norm = normalize(name);
+        if (norm.isEmpty()) return Optional.empty();
+
+        Optional<WorldNode> exact = store.all().stream()
+                .filter(n -> n.isRoom() || n.isStreet())
+                .filter(n -> normalize(n.name()).equals(norm))
+                .findFirst();
+        if (exact.isPresent()) return exact;
+
+        return store.all().stream()
+                .filter(n -> n.isRoom() || n.isStreet())
+                .filter(n -> {
+                    String nn = normalize(n.name());
+                    return !nn.isEmpty() && (nn.contains(norm) || norm.contains(nn));
+                })
+                .findFirst();
+    }
+
+    private static String normalize(String s) {
+        return s == null ? "" : s.toLowerCase(Locale.ROOT).replaceAll("[^a-z0-9]", "");
+    }
+
+    private static String toTitleCase(String s) {
+        if (s == null || s.isBlank()) return "Unknown Place";
+        String[] words = s.trim().split("\\s+");
+        StringBuilder sb = new StringBuilder();
+        for (String w : words) {
+            if (w.isEmpty()) continue;
+            if (sb.length() > 0) sb.append(' ');
+            sb.append(Character.toUpperCase(w.charAt(0)))
+              .append(w.substring(1).toLowerCase(Locale.ROOT));
+        }
+        return sb.toString();
+    }
+
+
+    /**
+     * Ensures a standable node exists at the player's coordinates so street-by-street
+     * generation has an anchor. Seeds the starting warehouse district if needed.
+     */
+    private WorldNode ensureCurrentNode(PlayerState player) {
+        Optional<WorldNode> existing = findStandableAt(player.x(), player.y(), player.z());
+        if (existing.isPresent()) return existing.get();
+
+        String id = "start_" + player.x() + "_" + player.y() + "_" + player.z();
+        WorldNode node = WorldNode.createStreet(
+                id, "London Docks", "Wapping Basin",
+                "The fog-bound warehouses and basins of Wapping, east of the City.",
+                player.x(), player.y(), player.z(), "district_east_end"
+        ).withDiscovered(true).withVisited(true);
+        store.put(node);
+        return node;
+    }
+
+    /** Finds a ROOM or STREET node at the given coordinates (ignores district/city layers). */
+    public Optional<WorldNode> findStandableAt(int x, int y, int z) {
+        return store.all().stream()
+                .filter(n -> (n.isRoom() || n.isStreet()) && n.x() == x && n.y() == y && n.z() == z)
+                .findFirst();
+    }
+
+    /**
+     * Generates a brand-new standable destination named after the player's request,
+     * placed on the first free adjacent coordinate, validated, linked bidirectionally,
+     * and marked discovered+visited so the player arrives.
+     */
+    private WorldNode createNamedDestination(String name, WorldNode current) {
+        String prettyName = toTitleCase(name);
+        String district = current.district();
+        String parentId = (current.parentId() != null && !current.parentId().isBlank())
+                ? current.parentId() : "district_east_end";
+
+        for (String dir : new String[]{"north", "east", "south", "west"}) {
+            int[] d = directionDelta(dir);
+            int nx = current.x() + d[0];
+            int ny = current.y() + d[1];
+            int nz = current.z() + d[2];
+            if (findStandableAt(nx, ny, nz).isPresent()) continue;
+
+            String id = "place_" + normalize(prettyName);
+            String desc = "A short walk from " + current.name() + " brings you to " + prettyName
+                    + ". Gas lamps gutter in the fog and cobbles glisten with Thames damp.";
+
+            WorldNode node = WorldNode.createStreet(id, district, prettyName, desc, nx, ny, nz, parentId)
+                    .withDiscovered(true).withVisited(true);
+
+            GenerationValidator.ValidationResult vr = validator.validateNode(node, store.all());
+            if (!vr.valid()) {
+                node = autoCorrect(node, vr.errors());
+                vr = validator.validateNode(node, store.all());
+                if (!vr.valid()) continue; // try the next direction
+            }
+
+            // Link both directions so the graph stays connected
+            store.put(current.withExits(withExit(current.exits(), dir, node.id())));
+            store.put(node.withExits(withExit(node.exits(), reverseDir(dir), current.id())));
+            return node;
+        }
+        return null;
+    }
+
+    private static Map<String, String> withExit(Map<String, String> exits, String dir, String targetId) {
+        Map<String, String> m = new HashMap<>(exits);
+        m.put(dir, targetId);
+        return m;
+    }
+
+    private static String reverseDir(String dir) {
+        return switch (dir) {
+            case "north" -> "south";
+            case "south" -> "north";
+            case "east" -> "west";
+            case "west" -> "east";
+            case "up" -> "down";
+            case "down" -> "up";
+            default -> dir;
+        };
+    }
+
+
 }
 

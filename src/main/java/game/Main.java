@@ -296,44 +296,29 @@ public class Main {
             return;
         }
 
-        Optional<WorldNode> target = worldAgent.allNodes().stream()
-                .filter(n -> n.name().equalsIgnoreCase(destination))
-                .findFirst();
-
-        if (target.isEmpty()) {
-            printNotice(out, "[You don't know any place called '" + destination + "'.]");
+        Optional<WorldAgent.TravelResult> result = worldAgent.travelTo(destination, engine.getPlayer());
+        if (result.isEmpty()) {
+            printNotice(out, "[You can't find a way to '" + destination + "' just yet.]");
             return;
         }
 
-        WorldNode node = target.get();
+        WorldAgent.TravelResult travel = result.get();
+        WorldNode node = travel.arrivedAt();
 
-        if (worldAgent.isVisited(node.id())) {
-            engine.teleportPlayer(node.x(), node.y(), node.z());
-            worldAgent.toRoomNode(node.id()).ifPresent(engine.getSpatialGraph()::addRoom);
-            printNarration(out, "[You step back into " + node.name() + ".]");
-            for (String line : engine.describeCurrentLocation()) {
-                printNarration(out, line);
-            }
-            return;
+        // Register the destination in the spatial graph and move the player onto it
+        worldAgent.toRoomNode(node.id()).ifPresent(engine.getSpatialGraph()::addRoom);
+        engine.teleportPlayer(node.x(), node.y(), node.z());
+
+        if (travel.teleported()) {
+            printNarration(out, "[You make your way back to " + node.name() + ".]");
+        } else if (travel.newlyGenerated()) {
+            printNarration(out, "[You set off through the fog and arrive at " + node.name() + ".]");
+        } else {
+            printNarration(out, "[You travel to " + node.name() + ".]");
         }
-
-        if (worldAgent.isDiscovered(node.id())) {
-            Optional<WorldNode> step = worldAgent.generateStreetByStreetPath(engine.getPlayer(), node);
-            if (step.isEmpty()) {
-                printNotice(out, "[The way to " + destination + " is blocked. Try another route.]");
-                return;
-            }
-            WorldNode next = step.get();
-            worldAgent.toRoomNode(next.id()).ifPresent(engine.getSpatialGraph()::addRoom);
-            engine.teleportPlayer(next.x(), next.y(), next.z());
-            printNarration(out, "[You walk toward " + destination + ", arriving at " + next.name() + ".]");
-            for (String line : engine.describeCurrentLocation()) {
-                printNarration(out, line);
-            }
-            return;
+        for (String line : engine.describeCurrentLocation()) {
+            printNarration(out, line);
         }
-
-        printNotice(out, "[You've never heard of '" + destination + "'. Ask someone on the street about it.]");
     }
 
 }
