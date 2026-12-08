@@ -195,9 +195,6 @@ public class Main {
         if (!result.companionDialogue().isBlank()) {
             printCompanion(out, companionName, result.companionDialogue());
         }
-        if (!result.suggestedActions().isEmpty()) {
-            printSubtle(out, "Suggested: " + String.join(" | ", result.suggestedActions()));
-        }
         out.println();
     }
 
