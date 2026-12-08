@@ -189,9 +189,6 @@ public class Main {
         if (!result.narration().isBlank()) {
             printNarration(out, result.narration());
         }
-        if (!result.sensoryCues().isEmpty()) {
-            printSubtle(out, "Sensory cues: " + String.join(" | ", result.sensoryCues()));
-        }
         if (!result.companionDialogue().isBlank()) {
             printCompanion(out, companionName, result.companionDialogue());
         }

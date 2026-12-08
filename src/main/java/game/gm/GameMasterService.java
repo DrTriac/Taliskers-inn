@@ -32,9 +32,11 @@ public interface GameMasterService {
         "and reactions from the player's companion strictly inside the 'companionDialogue' field " +
         "(never mixed into objective 'narration'). Leave 'companionDialogue' empty if the companion " +
         "does not speak this turn.\n" +
-        "5. CONCISE STRUCTURED OUTPUT: Populate 'sensoryCues' with 2-4 brief concrete sensory " +
-        "observations. Do NOT populate 'suggestedActions' — suggestions are now woven into " +
-        "companion dialogue when the player asks for advice (see rule 8).\n" +
+        "5. SENSORY DETAIL IN NARRATION: Weave concrete sensory observations (sights, sounds, " +
+        "smells, textures, temperature) directly into the narration prose. Do NOT populate " +
+        "'sensoryCues' as a separate list — the narration itself should carry the atmosphere. " +
+        "Do NOT populate 'suggestedActions' — suggestions are woven into companion dialogue " +
+        "when the player asks for advice (see rule 8).\n" +
         "6. BREVITY ON ROUTINE TURNS: If the player does nothing significant this turn (no " +
         "movement, no travel, no object interaction, no container search, no skill check), keep " +
         "the narration to ONE short paragraph (max 2 sentences). Do not describe the room again. " +
