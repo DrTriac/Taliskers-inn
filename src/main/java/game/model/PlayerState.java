@@ -203,6 +203,9 @@ public record PlayerState(
     }
 
     public String gentlemanTierLabel() {
+        if (gentleman >= 91) {
+            return "Elite & Royal Court Etiquette";
+        }
         if (gentleman >= 80) {
             return "High Society Etiquette";
         }
@@ -219,6 +222,10 @@ public record PlayerState(
     }
 
     public String gentlemanFilterGuidance() {
+        if (gentleman >= 91) {
+            return gentleman + "% (" + gentlemanTierLabel()
+                    + "): Adapt the player's typed speech, actions, and movement to the very upper echelons of 1888 society—aristocratic, courtly, and impeccably composed etiquette suited to peers, Mayfair salons, and royalty.";
+        }
         if (gentleman >= 80) {
             return gentleman + "% (" + gentlemanTierLabel()
                     + "): Adapt the player's typed speech, actions, and movement into refined, period-specific 1888 high-society Victorian etiquette and polished bearing.";

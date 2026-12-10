@@ -46,6 +46,16 @@ class CharacterStatsTest {
         assertEquals(3, highSociety.gentlemanModifier());
         assertTrue(highSociety.gentlemanFilterGuidance().contains("High Society Etiquette"));
 
+        PlayerState upperBoundary = player.withMetersAdjusted(0, 0, 0, 40);
+        assertEquals(90, upperBoundary.gentleman());
+        assertEquals("High Society Etiquette", upperBoundary.gentlemanTierLabel());
+
+        PlayerState royalty = player.withMetersAdjusted(0, 0, 0, 41);
+        assertEquals(91, royalty.gentleman());
+        assertEquals(4, royalty.gentlemanModifier());
+        assertEquals("Elite & Royal Court Etiquette", royalty.gentlemanTierLabel());
+        assertTrue(royalty.gentlemanFilterGuidance().contains("royalty"));
+
         PlayerState drunk = player.withMetersAdjusted(0, 60, 0, 0);
         assertEquals(60, drunk.intoxication());
         assertEquals(-2, drunk.intoxicationPenalty());

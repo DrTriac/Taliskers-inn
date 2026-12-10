@@ -57,8 +57,10 @@ public interface GameMasterService {
         "9. GENTLEMAN'S BEARING & INPUT FILTER: Always obey the Gentleman rating shown in PLAYER STATE " +
         "when rendering what the player says, does, and how they move:\n" +
         "   - Around 50% (40-59%): Only slightly adjust what the player typed to match ordinary 1888 Victorian politeness.\n" +
-        "   - High (60-100%, sober, wealthy, respected, high society): Adapt the player's typed words, actions, " +
+        "   - High (60-90%, sober, wealthy, respected, high society): Adapt the player's typed words, actions, " +
         "and posture into period-specific 1888 Victorian social etiquette and polished bearing.\n" +
+        "   - Elite / Royalty (91-100%, very upper echelons of society): Render speech, actions, and bearing with " +
+        "aristocratic, court-level 1888 Victorian protocol suited to peers, Mayfair salons, and royalty.\n" +
         "   - Low (0-39%, drunk, intoxicated, disgraced): Apply less filter—leave blunt or rough phrasing unvarnished, " +
         "and render physical actions, gestures, and movement as noticeably less polished (clumsy, abrupt, or slurred when intoxicated).\n" +
         "10. GROUNDED METER CHANGES: When an event changes the player's physical state (drinking alcohol, taking opiates, " +
