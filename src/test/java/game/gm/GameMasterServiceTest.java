@@ -78,6 +78,7 @@ class GameMasterServiceTest {
 
         GameMasterService gmService = GameMasterService.create(stubModel, gmTools);
         GmTurnResult result = gmService.processTurn(
+                "1888-11-09 22:15",
                 room.district(),
                 room.title(),
                 SpatialGraph.coordinateKey(room.x(), room.y(), room.z()),
@@ -99,6 +100,7 @@ class GameMasterServiceTest {
                 "cautious",
                 "STR 12 (+1), DEX 12 (+1), CON 12 (+1), WIS 16 (+3), INT 15 (+2)",
                 "bulls_eye_lantern",
+                "None (only your companion is with you).",
                 "No prior turns recorded.",
                 "search rusted locker"
         );
@@ -107,6 +109,7 @@ class GameMasterServiceTest {
         assertTrue(capturedSystemMessage.get().contains("Impartial Referee"));
         assertTrue(capturedSystemMessage.get().contains("Objective Camera"));
         assertTrue(capturedSystemMessage.get().contains("GENTLEMAN'S BEARING"));
+        assertTrue(capturedSystemMessage.get().contains("HIDDEN RELATIONSHIPS"));
         assertTrue(capturedToolResult.get().contains("tallow_candle"));
         assertTrue(capturedToolResult.get().contains("lucifer_matches"));
         assertTrue(result.narration().contains("tallow candle"));

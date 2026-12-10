@@ -16,6 +16,7 @@ import game.model.PlayerState;
 import game.repository.ItemRepository;
 import game.repository.NpcRegistry;
 import game.save.SaveManager;
+import game.social.SocialAgent;
 import game.world.GeminiWorldProposer;
 import game.world.NodeStore;
 import game.world.OpenAiWorldProposer;
@@ -32,8 +33,10 @@ import org.jline.utils.AttributedStyle;
 
 import java.io.IOException;
 import java.io.PrintWriter;
+import java.security.SecureRandom;
 import java.util.List;
 import java.util.Optional;
+import java.util.function.Function;
 
 /**
  * CLI entry point for Victorian RPG (London, 1888) powered by JLine 3 and LangChain4j.
@@ -71,24 +74,32 @@ public class Main {
                 () -> engineRef[0].getPlayer(),
                 updated -> engineRef[0].updatePlayer(updated),
                 () -> engineRef[0].getCompanion(),
-                new NpcRegistry()
+                new NpcRegistry(),
+                () -> engineRef[0].getSocialAgent(),
+                new SecureRandom()
         );
 
         // 2. Game Master service (live LLM if configured, deterministic offline stub otherwise)
         String apiKey = resolveApiKey();
         GameMasterService gmService = buildGameMasterService(apiKey, gmTools);
 
-        // 3. World generation cartography agent (LLM proposals guarded by validator, or offline templates)
-        NodeStore nodeStore = new NodeStore("data/world_nodes.jsonl");
-        WorldAgent worldAgent;
+        // 3. World generation cartography agent & SocialAgent (LLM proposals guarded by validators, or offline mode)
+        Function<String, Optional<String>> auxLlmProposer = null;
         try {
-            worldAgent = new WorldAgent(nodeStore,
-                    isOpenAiKey() ? new OpenAiWorldProposer() : new GeminiWorldProposer());
-            System.out.println("[WorldAgent ready — LLM mode ("
+            auxLlmProposer = isOpenAiKey() ? new OpenAiWorldProposer() : new GeminiWorldProposer();
+        } catch (IllegalStateException ignored) {
+            // Offline mode: both agents use deterministic rules/templates
+        }
+
+        NodeStore nodeStore = new NodeStore("data/world_nodes.jsonl");
+        WorldAgent worldAgent = new WorldAgent(nodeStore, auxLlmProposer);
+        SocialAgent socialAgent = new SocialAgent(auxLlmProposer);
+        if (auxLlmProposer != null) {
+            System.out.println("[WorldAgent & SocialAgent ready — LLM mode ("
                     + (isOpenAiKey() ? "OpenAI" : "Gemini") + ") | nodes: " + worldAgent.nodeCount() + "]");
-        } catch (IllegalStateException e) {
-            worldAgent = new WorldAgent(nodeStore, null);
-            System.out.println("[WorldAgent ready — template mode (no API key) | nodes: " + worldAgent.nodeCount() + "]");
+        } else {
+            System.out.println("[WorldAgent & SocialAgent ready — offline deterministic mode | nodes: "
+                    + worldAgent.nodeCount() + "]");
         }
 
         // 4. Startup LLM connectivity check (fail fast on invalid keys or unreachable endpoints)
@@ -153,7 +164,8 @@ public class Main {
                     narrativeMemory,
                     initialPlayer,
                     arthur,
-                    gmService
+                    gmService,
+                    socialAgent
             );
             engineRef[0] = engine;
 
@@ -292,11 +304,11 @@ public class Main {
         }
 
         // Offline mode: keeps meta-commands and movement usable without any API key
-        return (district, roomTitle, coordinates, roomDescription, exits, containers, floorItems,
+        return (inGameTime, district, roomTitle, coordinates, roomDescription, exits, containers, floorItems,
                 playerStats, playerHealth, playerMaxHealth, playerIntoxication, playerComposure,
                 playerGentleman, playerShillings, playerInventory, playerItemBonuses,
                 companionName, companionArchetype, companionDisposition, companionStats,
-                companionInventory, narrativeMemory, playerInput) -> new GmTurnResult(
+                companionInventory, coLocatedNpcs, narrativeMemory, playerInput) -> new GmTurnResult(
                 "No API key is configured, so the AI Referee cannot improvise '" + playerInput
                         + "'. You remain in " + roomTitle + " (" + district + ").",
                 "Set OPENAI_API_KEY or GEMINI_API_KEY in your environment if you want me to weigh in, guv.",

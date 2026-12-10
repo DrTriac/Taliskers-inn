@@ -65,10 +65,16 @@ public interface GameMasterService {
         "and render physical actions, gestures, and movement as noticeably less polished (clumsy, abrupt, or slurred when intoxicated).\n" +
         "10. GROUNDED METER CHANGES: When an event changes the player's physical state (drinking alcohol, taking opiates, " +
         "suffering injury, losing/recovering composure, sobering up, or gaining/losing high-society respect), call " +
-        "adjustPlayerMeters(...) so deterministic engine state stays accurate."
+        "adjustPlayerMeters(...) so deterministic engine state stays accurate.\n" +
+        "11. HIDDEN RELATIONSHIPS & CONVERSATION GATING: Never expose numeric trust/respect/warmth scores or hidden " +
+        "off-screen relationship logs to the player. When the player asks an NPC about another NPC or their relationship, " +
+        "you MUST call askNpcAbout(speakerNpc, subjectNpc) first: if it returns WITHHELD, have that NPC deflect, brush off, " +
+        "or refuse in character; if ALLOWED, weave their qualitative opinion and rumours naturally into spoken dialogue. " +
+        "When multiple NPCs are co-located, they may converse naturally with each other in the scene."
     )
     @UserMessage("""
             === CURRENT LOCATION ===
+            Time: {{inGameTime}}
             District: {{district}}
             Title: {{roomTitle}}
             Coordinates: {{coordinates}}
@@ -94,6 +100,9 @@ public interface GameMasterService {
             Stats (D&D 1-20): {{companionStats}}
             Companion Inventory: {{companionInventory}}
 
+            === CO-LOCATED NPCS (QUALITATIVE CUES) ===
+            {{coLocatedNpcs}}
+
             === RECENT NARRATIVE MEMORY ===
             {{narrativeMemory}}
 
@@ -101,6 +110,7 @@ public interface GameMasterService {
             {{playerInput}}
             """)
     GmTurnResult processTurn(
+            @V("inGameTime") String inGameTime,
             @V("district") String district,
             @V("roomTitle") String roomTitle,
             @V("coordinates") String coordinates,
@@ -122,6 +132,7 @@ public interface GameMasterService {
             @V("companionDisposition") String companionDisposition,
             @V("companionStats") String companionStats,
             @V("companionInventory") String companionInventory,
+            @V("coLocatedNpcs") String coLocatedNpcs,
             @V("narrativeMemory") String narrativeMemory,
             @V("playerInput") String playerInput
     );

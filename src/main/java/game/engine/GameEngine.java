@@ -9,12 +9,14 @@ import game.model.GmTurnResult;
 import game.model.Item;
 import game.model.PlayerState;
 import game.model.RoomNode;
+import game.model.WorldClock;
 import game.repository.ItemRepository;
 import game.repository.NpcRegistry;
 import game.save.GameSavePayload;
 import game.save.SaveManager;
 import game.save.SaveMetadata;
 import game.save.SaveType;
+import game.social.SocialAgent;
 
 import java.nio.file.Path;
 import java.time.Instant;
@@ -60,17 +62,20 @@ public class GameEngine {
         }
     }
 
-    private static final String INITIAL_IN_GAME_TIME = "1888-11-09 22:15";
+    private static final int MINUTES_PER_MOVE = 5;
+    private static final int MINUTES_PER_TURN = 10;
+    private static final int MINUTES_PER_TRAVEL = 30;
 
     private final ItemRepository itemRepository;
     private final SaveManager saveManager;
     private final GameMasterService gameMasterService;
+    private final SocialAgent socialAgent;
 
     private SpatialGraph spatialGraph;
     private NarrativeMemory narrativeMemory;
     private PlayerState player;
     private CompanionState companion;
-    private String inGameTime;
+    private WorldClock clock;
 
     public GameEngine(
             ItemRepository itemRepository,
@@ -81,6 +86,20 @@ public class GameEngine {
             CompanionState companion,
             GameMasterService gameMasterService
     ) {
+        this(itemRepository, spatialGraph, saveManager, narrativeMemory, player, companion,
+                gameMasterService, new SocialAgent());
+    }
+
+    public GameEngine(
+            ItemRepository itemRepository,
+            SpatialGraph spatialGraph,
+            SaveManager saveManager,
+            NarrativeMemory narrativeMemory,
+            PlayerState player,
+            CompanionState companion,
+            GameMasterService gameMasterService,
+            SocialAgent socialAgent
+    ) {
         this.itemRepository = Objects.requireNonNull(itemRepository, "itemRepository must not be null");
         this.spatialGraph = Objects.requireNonNull(spatialGraph, "spatialGraph must not be null");
         this.saveManager = Objects.requireNonNull(saveManager, "saveManager must not be null");
@@ -88,7 +107,8 @@ public class GameEngine {
         this.player = Objects.requireNonNull(player, "player must not be null");
         this.companion = Objects.requireNonNull(companion, "companion must not be null");
         this.gameMasterService = Objects.requireNonNull(gameMasterService, "gameMasterService must not be null");
-        this.inGameTime = INITIAL_IN_GAME_TIME;
+        this.socialAgent = Objects.requireNonNull(socialAgent, "socialAgent must not be null");
+        this.clock = WorldClock.initial();
     }
 
     /** Creates a starting player with average (all-10) D&amp;D stats and baseline gear. */
@@ -130,10 +150,12 @@ public class GameEngine {
     }
 
     /**
-     * Teleports the player to new coordinates, preserving stats, meters, shillings, and inventory.
+     * Teleports the player to new coordinates, advancing the world clock and preserving stats and inventory.
      */
     public void teleportPlayer(int x, int y, int z) {
         this.player = player.withCoordinates(x, y, z);
+        this.clock = clock.advanceMinutes(MINUTES_PER_TRAVEL);
+        this.socialAgent.tickWorld(clock, player);
     }
 
     public CompanionState getCompanion() {
@@ -148,7 +170,15 @@ public class GameEngine {
         return narrativeMemory;
     }
 
-    /** Builds a {@link GmTools} instance bound to this engine's live player and companion state. */
+    public WorldClock getClock() {
+        return clock;
+    }
+
+    public SocialAgent getSocialAgent() {
+        return socialAgent;
+    }
+
+    /** Builds a {@link GmTools} instance bound to this engine's live player, companion, and social agent. */
     public GmTools createGmTools() {
         return new GmTools(
                 spatialGraph,
@@ -156,7 +186,9 @@ public class GameEngine {
                 this::getPlayer,
                 this::updatePlayer,
                 this::getCompanion,
-                new NpcRegistry()
+                new NpcRegistry(),
+                this::getSocialAgent,
+                new java.security.SecureRandom()
         );
     }
 
@@ -337,7 +369,7 @@ public class GameEngine {
         return TurnResponse.notices(lines);
     }
 
-    /** Moves the player one step in {@code direction} if the spatial graph permits it. */
+    /** Moves the player one step in {@code direction}, advancing the world clock and ticking NPC lives. */
     private TurnResponse handleMove(SpatialGraph.Direction direction) {
         Optional<PlayerState> moved = spatialGraph.movePlayer(player, direction.key());
         if (moved.isEmpty()) {
@@ -345,16 +377,22 @@ public class GameEngine {
             return TurnResponse.notice("[No passage leads " + direction.key() + " from " + current.title() + ".]");
         }
         this.player = moved.get();
+        this.clock = clock.advanceMinutes(MINUTES_PER_MOVE);
+        this.socialAgent.tickWorld(clock, player);
         List<String> lines = new ArrayList<>();
         lines.add("[Moved " + direction.key() + "]");
         lines.addAll(describeCurrentLocation());
         return TurnResponse.notices(lines);
     }
 
-    /** Sends grounded scene, stats, meters, and memory context to the AI Game Master and records the turn. */
+    /**
+     * Sends grounded scene, stats, meters, co-located NPC cues, and memory context to the AI Game Master,
+     * then advances the world clock and lets {@link SocialAgent} evolve relationships off-load from the GM.
+     */
     private TurnResponse handleNarrativeTurn(String playerInput) {
         RoomNode room = getCurrentRoom();
         GmTurnResult result = gameMasterService.processTurn(
+                clock.formatted(),
                 room.district(),
                 room.title(),
                 SpatialGraph.coordinateKey(room.x(), room.y(), room.z()),
@@ -377,14 +415,18 @@ public class GameEngine {
                 companion.disposition(),
                 companion.stats().formatCompact(),
                 formatItemList(companion.inventory()),
+                socialAgent.coLocatedNpcContext(player),
                 narrativeMemory.formatForPrompt(),
                 playerInput
         );
         narrativeMemory.recordTurn(playerInput, result);
+        this.clock = clock.advanceMinutes(MINUTES_PER_TURN);
+        this.socialAgent.observePlayerTurn(clock, player, playerInput, result.narration());
+        this.socialAgent.tickWorld(clock, player);
         return TurnResponse.narrative(result);
     }
 
-    /** Captures a full immutable save snapshot of the player, companion, map, and memory. */
+    /** Captures a full immutable save snapshot of the player, companion, map, memory, and hidden NPC state. */
     private GameSavePayload buildSavePayload(SaveType saveType, String slotName) {
         RoomNode room = getCurrentRoom();
         String location = room.district() + " — " + room.title()
@@ -394,7 +436,7 @@ public class GameEngine {
                 saveType,
                 slotName,
                 Instant.now(),
-                inGameTime,
+                clock.formatted(),
                 location,
                 player.health()
         );
@@ -403,7 +445,9 @@ public class GameEngine {
                 player,
                 companion,
                 spatialGraph.getWorldMap(),
-                narrativeMemory.toSaveSnapshot()
+                narrativeMemory.toSaveSnapshot(),
+                socialAgent.getNpcStates(),
+                socialAgent.getRelationships()
         );
     }
 
@@ -413,7 +457,8 @@ public class GameEngine {
         this.companion = payload.companion();
         this.spatialGraph.restore(payload.worldGraph());
         this.narrativeMemory = NarrativeMemory.fromSaveSnapshot(payload.narrativeMemory());
-        this.inGameTime = payload.metadata().inGameTime();
+        this.clock = WorldClock.parse(payload.metadata().inGameTime());
+        this.socialAgent.restore(payload.npcStates(), payload.relationships());
     }
 
     private List<String> formatInventoryLines() {

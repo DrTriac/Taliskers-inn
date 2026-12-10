@@ -5,6 +5,7 @@ import game.model.CompanionState;
 import game.model.NarrativeMemory;
 import game.model.PlayerState;
 import game.repository.ItemRepository;
+import game.social.SocialAgent;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -106,6 +107,15 @@ class SaveManagerTest {
                 List.of("Turn 1: Examined the timber doors and spotted the rusted locker."),
                 List.of("Telegram signed with initial 'M'")
         );
-        return new GameSavePayload(metadata, player, companion, graph.getWorldMap(), memory);
+        SocialAgent socialAgent = new SocialAgent();
+        return new GameSavePayload(
+                metadata,
+                player,
+                companion,
+                graph.getWorldMap(),
+                memory,
+                socialAgent.getNpcStates(),
+                socialAgent.getRelationships()
+        );
     }
 }

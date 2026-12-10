@@ -11,6 +11,7 @@ import game.model.PlayerState;
 import game.model.RoomNode;
 import game.repository.ItemRepository;
 import game.repository.NpcRegistry;
+import game.social.SocialAgent;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
@@ -29,7 +30,7 @@ import java.util.stream.Collectors;
 /**
  * Grounded {@code @Tool} methods exposed to LangChain4j so the LLM Game Master queries
  * real deterministic engine state (containers, objects, fixed NPC stats, player meters,
- * and item bonuses) instead of hallucinating outcomes.
+ * item bonuses, and conversation-gated NPC attitudes) instead of hallucinating outcomes.
  */
 public class GmTools {
 
@@ -44,10 +45,11 @@ public class GmTools {
     private final Consumer<PlayerState> playerUpdater;
     private final Supplier<CompanionState> companionSupplier;
     private final NpcRegistry npcRegistry;
+    private final Supplier<SocialAgent> socialAgentSupplier;
     private final RandomGenerator random;
 
     public GmTools(SpatialGraph spatialGraph, ItemRepository itemRepository, PlayerStateSupplier playerSupplier) {
-        this(spatialGraph, itemRepository, playerSupplier, updated -> {}, () -> null, new NpcRegistry(), new SecureRandom());
+        this(spatialGraph, itemRepository, playerSupplier, updated -> {}, () -> null, new NpcRegistry(), () -> null, new SecureRandom());
     }
 
     public GmTools(
@@ -56,7 +58,7 @@ public class GmTools {
             PlayerStateSupplier playerSupplier,
             RandomGenerator random
     ) {
-        this(spatialGraph, itemRepository, playerSupplier, updated -> {}, () -> null, new NpcRegistry(), random);
+        this(spatialGraph, itemRepository, playerSupplier, updated -> {}, () -> null, new NpcRegistry(), () -> null, random);
     }
 
     public GmTools(
@@ -67,7 +69,7 @@ public class GmTools {
             Supplier<CompanionState> companionSupplier,
             NpcRegistry npcRegistry
     ) {
-        this(spatialGraph, itemRepository, playerSupplier, playerUpdater, companionSupplier, npcRegistry, new SecureRandom());
+        this(spatialGraph, itemRepository, playerSupplier, playerUpdater, companionSupplier, npcRegistry, () -> null, new SecureRandom());
     }
 
     public GmTools(
@@ -79,12 +81,26 @@ public class GmTools {
             NpcRegistry npcRegistry,
             RandomGenerator random
     ) {
+        this(spatialGraph, itemRepository, playerSupplier, playerUpdater, companionSupplier, npcRegistry, () -> null, random);
+    }
+
+    public GmTools(
+            SpatialGraph spatialGraph,
+            ItemRepository itemRepository,
+            PlayerStateSupplier playerSupplier,
+            Consumer<PlayerState> playerUpdater,
+            Supplier<CompanionState> companionSupplier,
+            NpcRegistry npcRegistry,
+            Supplier<SocialAgent> socialAgentSupplier,
+            RandomGenerator random
+    ) {
         this.spatialGraph = Objects.requireNonNull(spatialGraph, "spatialGraph must not be null");
         this.itemRepository = Objects.requireNonNull(itemRepository, "itemRepository must not be null");
         this.playerSupplier = Objects.requireNonNull(playerSupplier, "playerSupplier must not be null");
         this.playerUpdater = Objects.requireNonNull(playerUpdater, "playerUpdater must not be null");
         this.companionSupplier = Objects.requireNonNull(companionSupplier, "companionSupplier must not be null");
         this.npcRegistry = Objects.requireNonNull(npcRegistry, "npcRegistry must not be null");
+        this.socialAgentSupplier = Objects.requireNonNull(socialAgentSupplier, "socialAgentSupplier must not be null");
         this.random = Objects.requireNonNull(random, "random must not be null");
     }
 
@@ -291,6 +307,29 @@ public class GmTools {
                 before.composure(), after.composure(),
                 before.gentleman(), after.gentleman(), after.gentlemanTierLabel()
         );
+    }
+
+    @Tool("Checks how an NPC currently regards the player and what they are doing, returning qualitative cues only (never numeric scores).")
+    public String inspectNpcAttitude(
+            @P("The name or identifier of the NPC, e.g. Barkeep Talisker, Inspector Thorne, Arthur") String npcName
+    ) {
+        SocialAgent socialAgent = socialAgentSupplier.get();
+        if (socialAgent == null) {
+            return "Social simulation is not active for this session.";
+        }
+        return socialAgent.inspectNpcAttitude(npcName, playerSupplier.get());
+    }
+
+    @Tool("Checks whether a speaker NPC trusts the player enough to answer a conversational question about another NPC or their relationship. If WITHHELD, have the NPC deflect or refuse in character; if ALLOWED, weave their impression and rumours naturally into dialogue without ever quoting numbers.")
+    public String askNpcAbout(
+            @P("The NPC the player is speaking to, e.g. Arthur or Barkeep Talisker") String speakerNpc,
+            @P("The other NPC the player is asking about, e.g. Inspector Thorne") String subjectNpc
+    ) {
+        SocialAgent socialAgent = socialAgentSupplier.get();
+        if (socialAgent == null) {
+            return "Social simulation is not active for this session.";
+        }
+        return socialAgent.askNpcAbout(speakerNpc, subjectNpc, playerSupplier.get()).formatForTool();
     }
 
     /**

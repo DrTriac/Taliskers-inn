@@ -39,7 +39,7 @@ class GameEngineTest {
         ));
 
         AtomicInteger llmCalls = new AtomicInteger();
-        GameMasterService countingGm = (d, rt, c, rd, e, cnt, fi, ps, hp, mhp, intox, comp, gent, sh, inv, ib, cn, ca, cd, cs, ci, nm, in) -> {
+        GameMasterService countingGm = (t, d, rt, c, rd, e, cnt, fi, ps, hp, mhp, intox, comp, gent, sh, inv, ib, cn, ca, cd, cs, ci, npcs, nm, in) -> {
             llmCalls.incrementAndGet();
             return new GmTurnResult("ok", "", List.of(), List.of(), "");
         };
@@ -70,6 +70,7 @@ class GameEngineTest {
 
         GameEngine.TurnResponse moveResp = engine.handleInput("north");
         assertEquals(1, engine.getPlayer().y());
+        assertEquals("1888-11-09 22:20", engine.getClock().formatted());
         assertTrue(String.join("\n", moveResp.notices()).contains("Wapping Cobble Alley"));
 
         GameEngine.TurnResponse saveResp = engine.handleInput("/save dock_alley");
@@ -77,10 +78,12 @@ class GameEngineTest {
 
         GameEngine.TurnResponse qlResp = engine.handleInput("/quickload");
         assertEquals(0, engine.getPlayer().y());
+        assertEquals("1888-11-09 22:15", engine.getClock().formatted());
         assertTrue(String.join("\n", qlResp.notices()).contains("Loaded quicksave.sav"));
 
         GameEngine.TurnResponse loadResp = engine.handleInput("/load dock_alley");
         assertEquals(1, engine.getPlayer().y());
+        assertEquals("1888-11-09 22:20", engine.getClock().formatted());
         assertTrue(String.join("\n", loadResp.notices()).contains("Loaded dock_alley.sav"));
 
         assertEquals(0, llmCalls.get(), "Meta-commands and movements must not invoke LLM");
@@ -95,7 +98,7 @@ class GameEngineTest {
                 85, stats.maxHealth(), 0, 70, 50, stats, 12,
                 List.of("carbolic_bandages", "talisker_whisky", "brass_watch"), 0, 0, 0
         );
-        GameMasterService noopGm = (d, rt, c, rd, e, cnt, fi, ps, hp, mhp, intox, comp, gent, sh, inv, ib, cn, ca, cd, cs, ci, nm, in) ->
+        GameMasterService noopGm = (t, d, rt, c, rd, e, cnt, fi, ps, hp, mhp, intox, comp, gent, sh, inv, ib, cn, ca, cd, cs, ci, npcs, nm, in) ->
                 new GmTurnResult("ok", "", List.of(), List.of(), "");
 
         GameEngine engine = new GameEngine(
@@ -132,12 +135,14 @@ class GameEngineTest {
         AtomicInteger llmCalls = new AtomicInteger();
         AtomicReference<String> capturedGentleman = new AtomicReference<>();
 
-        GameMasterService stubGm = (d, rt, c, rd, e, cnt, fi, ps, hp, mhp, intox, comp, gent, sh, inv, ib, cn, ca, cd, cs, ci, nm, in) -> {
+        GameMasterService stubGm = (t, d, rt, c, rd, e, cnt, fi, ps, hp, mhp, intox, comp, gent, sh, inv, ib, cn, ca, cd, cs, ci, npcs, nm, in) -> {
             llmCalls.incrementAndGet();
+            assertEquals("1888-11-09 22:15", t);
             assertEquals("London Docks", d);
             assertEquals("Arthur", cn);
             assertTrue(ps.contains("STR 10 (+0)"));
             assertTrue(cs.contains("STR 14 (+2)"));
+            assertTrue(npcs.contains("Dock Watchman"));
             assertTrue(cnt.contains("rusted_locker"));
             assertEquals("pry open the rusted locker", in);
             capturedGentleman.set(gent);
@@ -159,6 +164,7 @@ class GameEngineTest {
         assertEquals(1, llmCalls.get());
         assertNotNull(response.gmResult());
         assertFalse(response.shouldExit());
+        assertEquals("1888-11-09 22:25", engine.getClock().formatted());
         assertTrue(capturedGentleman.get().contains("50%"));
         assertTrue(capturedGentleman.get().contains("slightly adjust"));
         assertEquals("Easy now—mind the hinges don't wake half of Wapping.", response.gmResult().companionDialogue());
