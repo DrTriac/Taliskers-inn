@@ -75,7 +75,9 @@ export GEMINI_API_KEY="your-key-from-https://aistudio.google.com/app/apikey"
 | Command | Effect |
 |---------|--------|
 | `/help` | Show command list |
+| `/stats` | Show player attributes, meters (Health, Intoxication, Composure, Gentleman %), item bonuses, and companion stats |
 | `/inventory` / `/inv` | Show player & companion inventory |
+| `/use <item>` | Use or consume an inventory item (e.g. bandages, laudanum, whisky) |
 | `/quicksave` | Save to quicksave slot |
 | `/quickload` | Load quicksave |
 | `/save <name>` | Save to named slot |

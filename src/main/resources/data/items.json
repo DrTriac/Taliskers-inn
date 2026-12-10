@@ -4,83 +4,164 @@
     "name": "Laudanum Tincture",
     "tags": ["medical", "opiate", "liquid", "consumable", "apothecary"],
     "rarity": 2,
-    "description": "An amber-glass phial stopped with waxed cork, bearing an apothecary's copperplate label from Cheapside. A few bitter drops dull agony and quiet trembling hands—at the cost of a clouded mind."
+    "description": "An amber-glass phial stopped with waxed cork, bearing an apothecary's copperplate label from Cheapside. A few bitter drops dull agony and quiet trembling hands—at the cost of a clouded mind.",
+    "statBonuses": {},
+    "meterEffects": {
+      "health": 20,
+      "composure": 15,
+      "intoxication": 25,
+      "gentleman": -10
+    }
   },
   {
     "id": "pocket_derringer",
     "name": "Pocket Derringer",
     "tags": ["weapon", "firearm", "concealable", "percussion", "metal"],
     "rarity": 4,
-    "description": "A short-barrelled, walnut-gripped percussion pistol small enough to slip inside an Ulster coat pocket. Accurate only across a parlour table, yet decisive in a Whitechapel alley."
+    "description": "A short-barrelled, walnut-gripped percussion pistol small enough to slip inside an Ulster coat pocket. Accurate only across a parlour table, yet decisive in a Whitechapel alley.",
+    "statBonuses": {
+      "firearms": 2,
+      "shooting": 2,
+      "intimidation": 1
+    },
+    "meterEffects": {}
   },
   {
     "id": "tallow_candle",
     "name": "Tallow Candle",
     "tags": ["light_source", "flammable", "wax", "common"],
     "rarity": 1,
-    "description": "A crooked dip of rendered mutton fat with a braided cotton wick. It sputters with a greasy, pungent smoke when lit, casting three paces of jaundiced warmth."
+    "description": "A crooked dip of rendered mutton fat with a braided cotton wick. It sputters with a greasy, pungent smoke when lit, casting three paces of jaundiced warmth.",
+    "statBonuses": {
+      "observation": 1,
+      "perception": 1
+    },
+    "meterEffects": {}
   },
   {
     "id": "lucifer_matches",
     "name": "Lucifer Matches",
     "tags": ["ignition", "fire", "consumable", "phosphorus", "common"],
     "rarity": 1,
-    "description": "A pasteboard slide-box of Bryant & May friction matches tipped with red phosphorus. A sharp strike across the sandpaper strip yields a brief, sulphurous flame."
+    "description": "A pasteboard slide-box of Bryant & May friction matches tipped with red phosphorus. A sharp strike across the sandpaper strip yields a brief, sulphurous flame.",
+    "statBonuses": {},
+    "meterEffects": {
+      "composure": 5
+    }
   },
   {
     "id": "iron_crowbar",
     "name": "Iron Crowbar",
     "tags": ["tool", "heavy", "prying", "weapon", "metal"],
     "rarity": 2,
-    "description": "A two-foot length of forged wrought iron, flattened and forked at the claw. Scarred from dockside crate-breaking and more than capable of forcing a shuttered cellar door."
+    "description": "A two-foot length of forged wrought iron, flattened and forked at the claw. Scarred from dockside crate-breaking and more than capable of forcing a shuttered cellar door.",
+    "statBonuses": {
+      "prying": 2,
+      "forcing": 2,
+      "brawling": 1
+    },
+    "meterEffects": {}
   },
   {
     "id": "brass_watch",
     "name": "Brass Pocket Watch",
     "tags": ["timepiece", "valuable", "brass", "navigation", "gentlemans_gear"],
     "rarity": 3,
-    "description": "A hinged hunter-case timepiece ticking with a steady escapement, engraved inside the lid with the initials 'H.B.' and set to Greenwich railway time."
+    "description": "A hinged hunter-case timepiece ticking with a steady escapement, engraved inside the lid with the initials 'H.B.' and set to Greenwich railway time.",
+    "statBonuses": {
+      "navigation": 1,
+      "etiquette": 1
+    },
+    "meterEffects": {}
   },
   {
     "id": "bulls_eye_lantern",
     "name": "Bull's-Eye Lantern",
     "tags": ["light_source", "oil", "lantern", "constabulary", "metal"],
     "rarity": 3,
-    "description": "A japanned-tin Metropolitan Police dark-lantern fitted with a thick convex lens and revolving shutter, allowing its beam of colza-oil light to be masked in an instant."
+    "description": "A japanned-tin Metropolitan Police dark-lantern fitted with a thick convex lens and revolving shutter, allowing its beam of colza-oil light to be masked in an instant.",
+    "statBonuses": {
+      "observation": 2,
+      "perception": 2,
+      "investigation": 1
+    },
+    "meterEffects": {}
   },
   {
     "id": "victorian_skeleton_key",
     "name": "Ward-Cut Skeleton Key",
     "tags": ["tool", "lockpick", "metal", "clandestine"],
     "rarity": 4,
-    "description": "A hand-filed steel bit key stripped of unnecessary wards, prized by Fleet Street bailiffs and housebreakers alike for coaxing open aged mortise locks."
+    "description": "A hand-filed steel bit key stripped of unnecessary wards, prized by Fleet Street bailiffs and housebreakers alike for coaxing open aged mortise locks.",
+    "statBonuses": {
+      "lockpicking": 2
+    },
+    "meterEffects": {}
   },
   {
     "id": "london_gazetteer",
     "name": "Bacon's Shilling Map of London",
     "tags": ["document", "map", "navigation", "paper", "reference"],
     "rarity": 2,
-    "description": "A linen-backed folding street atlas of the metropolis in 1888, cross-indexed with cab fares, omnibus routes, and the labyrinthine courts of the East End."
+    "description": "A linen-backed folding street atlas of the metropolis in 1888, cross-indexed with cab fares, omnibus routes, and the labyrinthine courts of the East End.",
+    "statBonuses": {
+      "navigation": 2,
+      "streetwise": 2
+    },
+    "meterEffects": {}
   },
   {
     "id": "carbolic_bandages",
     "name": "Carbolic Linen Bandages",
     "tags": ["medical", "antiseptic", "consumable", "cloth"],
     "rarity": 2,
-    "description": "Clean strips of unbleached calico steeped in Lister's carbolic solution and wrapped in oilskin. Smells sharply of coal-tar, yet wards off mortification of deep cuts."
+    "description": "Clean strips of unbleached calico steeped in Lister's carbolic solution and wrapped in oilskin. Smells sharply of coal-tar, yet wards off mortification of deep cuts.",
+    "statBonuses": {
+      "medicine": 2
+    },
+    "meterEffects": {
+      "health": 25,
+      "composure": 5
+    }
   },
   {
     "id": "bobbies_truncheon",
     "name": "Rosewood Truncheon",
     "tags": ["weapon", "blunt", "constabulary", "wood"],
     "rarity": 3,
-    "description": "A weighted, turned rosewood baton bearing faint gilt traces of the Crown cipher and a braided leather wrist-thong—standard issue for H Division beat constables."
+    "description": "A weighted, turned rosewood baton bearing faint gilt traces of the Crown cipher and a braided leather wrist-thong—standard issue for H Division beat constables.",
+    "statBonuses": {
+      "brawling": 2,
+      "melee": 2,
+      "intimidation": 1
+    },
+    "meterEffects": {}
   },
   {
     "id": "silver_snuffbox",
     "name": "Hallmarked Silver Snuffbox",
     "tags": ["valuable", "luxury", "silver", "bribe", "gentlemans_gear"],
     "rarity": 4,
-    "description": "A chased Birmingham silver box still dusted inside with scented rappee snuff. Worth a tidy sum to a pawnbroker in Petticoat Lane or as a discreet palm-grease."
+    "description": "A chased Birmingham silver box still dusted inside with scented rappee snuff. Worth a tidy sum to a pawnbroker in Petticoat Lane or as a discreet palm-grease.",
+    "statBonuses": {
+      "persuasion": 2,
+      "bribe": 2,
+      "etiquette": 2,
+      "gentleman": 1
+    },
+    "meterEffects": {}
+  },
+  {
+    "id": "talisker_whisky",
+    "name": "Flask of Talisker Whisky",
+    "tags": ["drink", "alcohol", "consumable", "spirits"],
+    "rarity": 2,
+    "description": "A pewter hip-flask sloshing with peaty single malt from Talisker's Inn. Warms the marrow against the Thames damp, though too many pulls loosen the tongue and muddle the footing.",
+    "statBonuses": {},
+    "meterEffects": {
+      "intoxication": 25,
+      "composure": 10,
+      "gentleman": -15
+    }
   }
 ]

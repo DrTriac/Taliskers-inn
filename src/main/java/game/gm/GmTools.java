@@ -3,24 +3,33 @@ package game.gm;
 import dev.langchain4j.agent.tool.P;
 import dev.langchain4j.agent.tool.Tool;
 import game.engine.SpatialGraph;
+import game.model.CharacterStats;
+import game.model.CompanionState;
 import game.model.Item;
+import game.model.NpcProfile;
 import game.model.PlayerState;
 import game.model.RoomNode;
 import game.repository.ItemRepository;
+import game.repository.NpcRegistry;
 
 import java.security.SecureRandom;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
+import java.util.function.Consumer;
+import java.util.function.Supplier;
 import java.util.random.RandomGenerator;
 import java.util.stream.Collectors;
 
 /**
  * Grounded {@code @Tool} methods exposed to LangChain4j so the LLM Game Master queries
- * real deterministic engine state instead of hallucinating items, features, or outcomes.
+ * real deterministic engine state (containers, objects, fixed NPC stats, player meters,
+ * and item bonuses) instead of hallucinating outcomes.
  */
 public class GmTools {
 
@@ -32,10 +41,13 @@ public class GmTools {
     private final SpatialGraph spatialGraph;
     private final ItemRepository itemRepository;
     private final PlayerStateSupplier playerSupplier;
+    private final Consumer<PlayerState> playerUpdater;
+    private final Supplier<CompanionState> companionSupplier;
+    private final NpcRegistry npcRegistry;
     private final RandomGenerator random;
 
     public GmTools(SpatialGraph spatialGraph, ItemRepository itemRepository, PlayerStateSupplier playerSupplier) {
-        this(spatialGraph, itemRepository, playerSupplier, new SecureRandom());
+        this(spatialGraph, itemRepository, playerSupplier, updated -> {}, () -> null, new NpcRegistry(), new SecureRandom());
     }
 
     public GmTools(
@@ -44,9 +56,35 @@ public class GmTools {
             PlayerStateSupplier playerSupplier,
             RandomGenerator random
     ) {
+        this(spatialGraph, itemRepository, playerSupplier, updated -> {}, () -> null, new NpcRegistry(), random);
+    }
+
+    public GmTools(
+            SpatialGraph spatialGraph,
+            ItemRepository itemRepository,
+            PlayerStateSupplier playerSupplier,
+            Consumer<PlayerState> playerUpdater,
+            Supplier<CompanionState> companionSupplier,
+            NpcRegistry npcRegistry
+    ) {
+        this(spatialGraph, itemRepository, playerSupplier, playerUpdater, companionSupplier, npcRegistry, new SecureRandom());
+    }
+
+    public GmTools(
+            SpatialGraph spatialGraph,
+            ItemRepository itemRepository,
+            PlayerStateSupplier playerSupplier,
+            Consumer<PlayerState> playerUpdater,
+            Supplier<CompanionState> companionSupplier,
+            NpcRegistry npcRegistry,
+            RandomGenerator random
+    ) {
         this.spatialGraph = Objects.requireNonNull(spatialGraph, "spatialGraph must not be null");
         this.itemRepository = Objects.requireNonNull(itemRepository, "itemRepository must not be null");
         this.playerSupplier = Objects.requireNonNull(playerSupplier, "playerSupplier must not be null");
+        this.playerUpdater = Objects.requireNonNull(playerUpdater, "playerUpdater must not be null");
+        this.companionSupplier = Objects.requireNonNull(companionSupplier, "companionSupplier must not be null");
+        this.npcRegistry = Objects.requireNonNull(npcRegistry, "npcRegistry must not be null");
         this.random = Objects.requireNonNull(random, "random must not be null");
     }
 
@@ -149,22 +187,45 @@ public class GmTools {
         return "No object, item, or feature matching '" + objectName.trim() + "' is observable in " + room.title() + ".";
     }
 
-    @Tool("Performs a deterministic d20 skill check for an actor and attribute against a target Difficulty Class (dc).")
+    @Tool("Performs a deterministic d20 skill check for an actor and attribute against a target Difficulty Class (dc), factoring in D&D 1-20 stat modifiers, Gentleman bearing, intoxication penalties, and carried item bonuses.")
     public String resolveSkillCheck(
-            @P("The actor attempting the check, e.g. player or companion name") String actor,
-            @P("The skill or attribute tested, e.g. lockpicking, perception, strength, persuasion") String attribute,
+            @P("The actor attempting the check, e.g. player, Arthur, or an NPC name") String actor,
+            @P("The D&D attribute or skill tested, e.g. strength, dexterity, constitution, wisdom, intelligence, lockpicking, perception, persuasion, gentleman") String attribute,
             @P("The target Difficulty Class (DC) to meet or beat") int dc
     ) {
         String safeActor = (actor == null || actor.isBlank()) ? "player" : actor.trim();
         String safeAttribute = (attribute == null || attribute.isBlank()) ? "general" : attribute.trim();
         int roll = random.nextInt(1, 21);
 
+        ResolvedActor resolved = resolveActor(safeActor);
+        String attrKey = normalizeKey(safeAttribute);
+        int statMod;
+        int intoxPenalty = 0;
+
+        if (isGentlemanCheck(attrKey)) {
+            statMod = Math.floorDiv(resolved.gentleman() - 50, 10);
+        } else {
+            statMod = resolved.stats().modifierFor(safeAttribute).orElse(0);
+            Optional<CharacterStats.Stat> governed = CharacterStats.Stat.resolve(safeAttribute);
+            if (governed.isPresent() && resolved.intoxicationPenalty() != 0) {
+                CharacterStats.Stat stat = governed.get();
+                if (stat == CharacterStats.Stat.DEXTERITY
+                        || stat == CharacterStats.Stat.WISDOM
+                        || stat == CharacterStats.Stat.INTELLIGENCE) {
+                    intoxPenalty = resolved.intoxicationPenalty();
+                }
+            }
+        }
+
+        int itemBonus = computeItemBonus(resolved.inventory(), safeAttribute);
+        int total = roll + statMod + itemBonus + intoxPenalty;
+
         String outcome;
         if (roll == 20) {
             outcome = "CRITICAL_SUCCESS";
         } else if (roll == 1) {
             outcome = "CRITICAL_FAILURE";
-        } else if (roll >= dc) {
+        } else if (total >= dc) {
             outcome = "SUCCESS";
         } else {
             outcome = "FAILURE";
@@ -172,13 +233,132 @@ public class GmTools {
 
         return String.format(
                 Locale.ROOT,
-                "SkillCheck[actor=%s, attribute=%s, d20=%d, dc=%d, outcome=%s]",
+                "SkillCheck[actor=%s, attribute=%s, d20=%d, statMod=%s, itemBonus=%s, intoxPenalty=%s, total=%d, dc=%d, outcome=%s]",
                 safeActor,
                 safeAttribute,
                 roll,
+                CharacterStats.formatMod(statMod),
+                CharacterStats.formatMod(itemBonus),
+                CharacterStats.formatMod(intoxPenalty),
+                total,
                 dc,
                 outcome
         );
+    }
+
+    @Tool("Returns the player's current D&D 1-20 attributes, dynamic meters (health, intoxication, composure, gentleman %), and passive item bonuses.")
+    public String inspectPlayerStats() {
+        PlayerState player = playerSupplier.get();
+        String bonuses = formatActiveItemBonuses(player.inventory());
+        return String.format(
+                Locale.ROOT,
+                "PlayerStats[%s | Health=%d/%d | Intoxication=%d/100 (%s, checkPenalty=%d) | Composure=%d/100 | Gentleman=%d%% (%s, mod=%s) | ItemBonuses=%s]",
+                player.stats().formatCompact(),
+                player.health(),
+                player.maxHealth(),
+                player.intoxication(),
+                player.intoxicationStateLabel(),
+                player.intoxicationPenalty(),
+                player.composure(),
+                player.gentleman(),
+                player.gentlemanTierLabel(),
+                CharacterStats.formatMod(player.gentlemanModifier()),
+                bonuses
+        );
+    }
+
+    @Tool("Adjusts the player's dynamic meters (health, intoxication, composure, gentleman) after an in-world event such as drinking alcohol, suffering injury, witnessing shock, sobering up, or gaining/losing social respect.")
+    public String adjustPlayerMeters(
+            @P("Change in health (positive heals, negative damages)") int healthDelta,
+            @P("Change in intoxication (positive when drinking/taking opiates, negative when sobering up)") int intoxicationDelta,
+            @P("Change in composure (positive calms nerves, negative shakes composure)") int composureDelta,
+            @P("Change in gentleman percentage (positive for sober/wealthy/high-society conduct, negative for disgrace or unpolished behavior; leave 0 to apply automatic intoxication erosion when intoxicationDelta > 0)") int gentlemanDelta,
+            @P("Brief factual reason for the meter change") String reason
+    ) {
+        PlayerState before = playerSupplier.get();
+        PlayerState after = before.withMetersAdjusted(healthDelta, intoxicationDelta, composureDelta, gentlemanDelta);
+        playerUpdater.accept(after);
+        String safeReason = (reason == null || reason.isBlank()) ? "event" : reason.trim();
+        return String.format(
+                Locale.ROOT,
+                "MetersUpdated[reason=%s | Health=%d->%d/%d | Intoxication=%d->%d/100 | Composure=%d->%d/100 | Gentleman=%d%%->%d%% (%s)]",
+                safeReason,
+                before.health(), after.health(), after.maxHealth(),
+                before.intoxication(), after.intoxication(),
+                before.composure(), after.composure(),
+                before.gentleman(), after.gentleman(), after.gentlemanTierLabel()
+        );
+    }
+
+    public int computeItemBonus(List<String> inventory, String attributeOrSkill) {
+        if (inventory == null || inventory.isEmpty() || attributeOrSkill == null || attributeOrSkill.isBlank()) {
+            return 0;
+        }
+        Set<String> uniqueItemIds = new LinkedHashSet<>(inventory);
+        int bonus = 0;
+        for (String itemId : uniqueItemIds) {
+            Optional<Item> itemOpt = itemRepository.findById(itemId);
+            if (itemOpt.isPresent()) {
+                bonus += itemOpt.get().bonusFor(attributeOrSkill);
+            }
+        }
+        return bonus;
+    }
+
+    public String formatActiveItemBonuses(List<String> inventory) {
+        if (inventory == null || inventory.isEmpty()) {
+            return "none";
+        }
+        Set<String> uniqueItemIds = new LinkedHashSet<>(inventory);
+        List<String> parts = new ArrayList<>();
+        for (String itemId : uniqueItemIds) {
+            itemRepository.findById(itemId).ifPresent(item -> {
+                if (!item.statBonuses().isEmpty()) {
+                    String bonusList = item.statBonuses().entrySet().stream()
+                            .map(e -> e.getKey() + " " + CharacterStats.formatMod(e.getValue()))
+                            .collect(Collectors.joining(", "));
+                    parts.add(item.name() + " (" + bonusList + ")");
+                }
+            });
+        }
+        return parts.isEmpty() ? "none" : String.join("; ", parts);
+    }
+
+    private ResolvedActor resolveActor(String actor) {
+        String norm = normalizeKey(actor);
+        if (norm.equals("player") || norm.equals("you") || norm.equals("self") || norm.equals("protagonist")) {
+            PlayerState player = playerSupplier.get();
+            return new ResolvedActor(player.stats(), player.gentleman(), player.intoxicationPenalty(), player.inventory());
+        }
+        CompanionState companion = companionSupplier.get();
+        if (companion != null) {
+            String compName = normalizeKey(companion.name());
+            if (compName.equals(norm) || compName.contains(norm) || norm.contains(compName)) {
+                return new ResolvedActor(companion.stats(), companion.gentleman(), 0, companion.inventory());
+            }
+        }
+        Optional<NpcProfile> npc = npcRegistry.findByActorName(actor);
+        if (npc.isPresent()) {
+            NpcProfile profile = npc.get();
+            return new ResolvedActor(profile.stats(), profile.gentleman(), 0, List.of());
+        }
+        return new ResolvedActor(CharacterStats.DEFAULT_AVERAGE, PlayerState.DEFAULT_GENTLEMAN, 0, List.of());
+    }
+
+    private static boolean isGentlemanCheck(String attrKey) {
+        return switch (attrKey) {
+            case "gentleman", "etiquette", "persuasion", "charm", "bribe", "bribery",
+                    "diplomacy", "high_society", "social", "reputation" -> true;
+            default -> false;
+        };
+    }
+
+    private record ResolvedActor(
+            CharacterStats stats,
+            int gentleman,
+            int intoxicationPenalty,
+            List<String> inventory
+    ) {
     }
 
     private static Optional<Map.Entry<String, List<String>>> findMatchingContainer(RoomNode room, String containerName) {

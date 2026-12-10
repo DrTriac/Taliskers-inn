@@ -4,6 +4,7 @@ import dev.langchain4j.model.chat.Capability;
 import dev.langchain4j.model.chat.ChatModel;
 import dev.langchain4j.model.googleai.GoogleAiGeminiChatModel;
 import dev.langchain4j.model.openai.OpenAiChatModel;
+import game.engine.CharacterCreator;
 import game.engine.GameEngine;
 import game.engine.SpatialGraph;
 import game.gm.GameMasterService;
@@ -13,6 +14,7 @@ import game.model.CompanionState;
 import game.model.GmTurnResult;
 import game.model.PlayerState;
 import game.repository.ItemRepository;
+import game.repository.NpcRegistry;
 import game.save.SaveManager;
 import game.world.GeminiWorldProposer;
 import game.world.NodeStore;
@@ -57,11 +59,17 @@ public class Main {
         SpatialGraph spatialGraph = new SpatialGraph(itemRepository);
         SaveManager saveManager = new SaveManager();
         NarrativeMemory narrativeMemory = new NarrativeMemory();
-        PlayerState initialPlayer = GameEngine.defaultPlayer();
         CompanionState arthur = GameEngine.defaultCompanion();
 
         final GameEngine[] engineRef = new GameEngine[1];
-        GmTools gmTools = new GmTools(spatialGraph, itemRepository, () -> engineRef[0].getPlayer());
+        GmTools gmTools = new GmTools(
+                spatialGraph,
+                itemRepository,
+                () -> engineRef[0].getPlayer(),
+                updated -> engineRef[0].updatePlayer(updated),
+                () -> engineRef[0].getCompanion(),
+                new NpcRegistry()
+        );
 
         String apiKey = resolveApiKey();
         GameMasterService gmService = buildGameMasterService(apiKey, gmTools);
@@ -112,17 +120,6 @@ public class Main {
             }
         }
 
-        GameEngine engine = new GameEngine(
-                itemRepository,
-                spatialGraph,
-                saveManager,
-                narrativeMemory,
-                initialPlayer,
-                arthur,
-                gmService
-        );
-        engineRef[0] = engine;
-
         try (Terminal terminal = TerminalBuilder.builder().system(true).build()) {
             LineReader reader = LineReaderBuilder.builder().terminal(terminal).build();
             PrintWriter out = terminal.writer();
@@ -132,8 +129,27 @@ public class Main {
                 printNotice(out, "[No API key set — running in offline mode. "
                         + "Meta-commands and navigation work; set OPENAI_API_KEY or GEMINI_API_KEY for live GM narration.]");
             }
-            printNotice(out, "[Type /help for meta-commands (/quicksave, /quickload, /save, /load, /inventory, /quit)]");
+            printNotice(out, "[Type /help for meta-commands (/stats, /inventory, /use, /quicksave, /quickload, /save, /load, /quit)]");
             out.println();
+
+            PlayerState initialPlayer;
+            try {
+                initialPlayer = CharacterCreator.runCreation(reader::readLine, out);
+            } catch (UserInterruptException | EndOfFileException e) {
+                initialPlayer = GameEngine.defaultPlayer();
+                printNotice(out, "[Defaulting to Average Londoner stats.]");
+            }
+
+            GameEngine engine = new GameEngine(
+                    itemRepository,
+                    spatialGraph,
+                    saveManager,
+                    narrativeMemory,
+                    initialPlayer,
+                    arthur,
+                    gmService
+            );
+            engineRef[0] = engine;
 
             for (String line : engine.describeCurrentLocation()) {
                 printNarration(out, line);
@@ -264,13 +280,15 @@ public class Main {
         }
 
         return (district, roomTitle, coordinates, roomDescription, exits, containers, floorItems,
-                playerHealth, playerShillings, playerInventory, companionName, companionArchetype,
-                companionDisposition, companionInventory, narrativeMemory, playerInput) -> new GmTurnResult(
+                playerStats, playerHealth, playerMaxHealth, playerIntoxication, playerComposure,
+                playerGentleman, playerShillings, playerInventory, playerItemBonuses,
+                companionName, companionArchetype, companionDisposition, companionStats,
+                companionInventory, narrativeMemory, playerInput) -> new GmTurnResult(
                 "No API key is configured, so the AI Referee cannot improvise '" + playerInput
                         + "'. You remain in " + roomTitle + " (" + district + ").",
                 "Set OPENAI_API_KEY or GEMINI_API_KEY in your environment if you want me to weigh in, guv.",
                 List.of("damp brickwork", "lantern hiss"),
-                List.of("/inventory", "/quicksave", "/help"),
+                List.of("/stats", "/inventory", "/quicksave", "/help"),
                 ""
         );
     }

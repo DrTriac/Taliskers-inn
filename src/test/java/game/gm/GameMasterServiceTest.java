@@ -85,12 +85,19 @@ class GameMasterServiceTest {
                 "none",
                 "rusted_locker",
                 "none",
+                player.stats().formatCompact(),
                 player.health(),
+                player.maxHealth(),
+                player.intoxication() + "/100 (" + player.intoxicationStateLabel() + ")",
+                player.composure(),
+                player.gentlemanFilterGuidance(),
                 player.shillings(),
                 String.join(", ", player.inventory()),
+                "Brass Pocket Watch (navigation +1, etiquette +1)",
                 "Inspector Thorne",
                 "Scotland Yard Detective",
                 "cautious",
+                "STR 12 (+1), DEX 12 (+1), CON 12 (+1), WIS 16 (+3), INT 15 (+2)",
                 "bulls_eye_lantern",
                 "No prior turns recorded.",
                 "search rusted locker"
@@ -99,6 +106,7 @@ class GameMasterServiceTest {
         assertEquals(2, calls.get());
         assertTrue(capturedSystemMessage.get().contains("Impartial Referee"));
         assertTrue(capturedSystemMessage.get().contains("Objective Camera"));
+        assertTrue(capturedSystemMessage.get().contains("GENTLEMAN'S BEARING"));
         assertTrue(capturedToolResult.get().contains("tallow_candle"));
         assertTrue(capturedToolResult.get().contains("lucifer_matches"));
         assertTrue(result.narration().contains("tallow candle"));

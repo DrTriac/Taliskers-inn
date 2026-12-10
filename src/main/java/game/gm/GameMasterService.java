@@ -26,7 +26,7 @@ public interface GameMasterService {
         "3. ZERO ITEM HALLUCINATION: NEVER invent items, containers, exits, or hidden loot. " +
         "Before describing the contents of any container, you MUST call searchContainer(containerName). " +
         "Before describing close inspection of any room feature or item, call inspectObject(objectName). " +
-        "Before determining whether a risky physical or investigative attempt succeeds, call " +
+        "Before determining whether a risky physical, investigative, or social attempt succeeds, call " +
         "resolveSkillCheck(actor, attribute, dc). Only report items actually returned by GmTools.\n" +
         "4. COMPANION AS HUMAN FOIL: Keep all spoken remarks, subjective opinions, superstitions, " +
         "and reactions from the player's companion strictly inside the 'companionDialogue' field " +
@@ -53,7 +53,17 @@ public interface GameMasterService {
         "weave 2-4 actionable suggestions naturally into the companion's spoken dialogue. The " +
         "companion should speak in character, referencing real exits, containers, items, or " +
         "observations from the current scene. Do NOT list suggestions mechanically — make them " +
-        "sound like natural spoken advice from a Victorian companion."
+        "sound like natural spoken advice from a Victorian companion.\n" +
+        "9. GENTLEMAN'S BEARING & INPUT FILTER: Always obey the Gentleman rating shown in PLAYER STATE " +
+        "when rendering what the player says, does, and how they move:\n" +
+        "   - Around 50% (40-59%): Only slightly adjust what the player typed to match ordinary 1888 Victorian politeness.\n" +
+        "   - High (60-100%, sober, wealthy, respected, high society): Adapt the player's typed words, actions, " +
+        "and posture into period-specific 1888 Victorian social etiquette and polished bearing.\n" +
+        "   - Low (0-39%, drunk, intoxicated, disgraced): Apply less filter—leave blunt or rough phrasing unvarnished, " +
+        "and render physical actions, gestures, and movement as noticeably less polished (clumsy, abrupt, or slurred when intoxicated).\n" +
+        "10. GROUNDED METER CHANGES: When an event changes the player's physical state (drinking alcohol, taking opiates, " +
+        "suffering injury, losing/recovering composure, sobering up, or gaining/losing high-society respect), call " +
+        "adjustPlayerMeters(...) so deterministic engine state stays accurate."
     )
     @UserMessage("""
             === CURRENT LOCATION ===
@@ -66,14 +76,20 @@ public interface GameMasterService {
             Floor Items: {{floorItems}}
 
             === PLAYER STATE ===
-            Health: {{playerHealth}}
+            Stats (D&D 1-20): {{playerStats}}
+            Health: {{playerHealth}} / {{playerMaxHealth}}
+            Intoxication: {{playerIntoxication}}
+            Composure: {{playerComposure}}/100
+            Gentleman Filter: {{playerGentleman}}
             Shillings: {{playerShillings}}
             Inventory: {{playerInventory}}
+            Active Item Bonuses: {{playerItemBonuses}}
 
             === COMPANION ===
             Name: {{companionName}}
             Archetype: {{companionArchetype}}
             Disposition: {{companionDisposition}}
+            Stats (D&D 1-20): {{companionStats}}
             Companion Inventory: {{companionInventory}}
 
             === RECENT NARRATIVE MEMORY ===
@@ -90,12 +106,19 @@ public interface GameMasterService {
             @V("exits") String exits,
             @V("containers") String containers,
             @V("floorItems") String floorItems,
+            @V("playerStats") String playerStats,
             @V("playerHealth") int playerHealth,
+            @V("playerMaxHealth") int playerMaxHealth,
+            @V("playerIntoxication") String playerIntoxication,
+            @V("playerComposure") int playerComposure,
+            @V("playerGentleman") String playerGentleman,
             @V("playerShillings") int playerShillings,
             @V("playerInventory") String playerInventory,
+            @V("playerItemBonuses") String playerItemBonuses,
             @V("companionName") String companionName,
             @V("companionArchetype") String companionArchetype,
             @V("companionDisposition") String companionDisposition,
+            @V("companionStats") String companionStats,
             @V("companionInventory") String companionInventory,
             @V("narrativeMemory") String narrativeMemory,
             @V("playerInput") String playerInput

@@ -3,12 +3,14 @@ package game.engine;
 import game.gm.GameMasterService;
 import game.gm.GmTools;
 import game.gm.NarrativeMemory;
+import game.model.CharacterStats;
 import game.model.CompanionState;
 import game.model.GmTurnResult;
 import game.model.Item;
 import game.model.PlayerState;
 import game.model.RoomNode;
 import game.repository.ItemRepository;
+import game.repository.NpcRegistry;
 import game.save.GameSavePayload;
 import game.save.SaveManager;
 import game.save.SaveMetadata;
@@ -17,11 +19,12 @@ import game.save.SaveType;
 import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
-import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 import java.util.stream.Collectors;
 
@@ -85,8 +88,12 @@ public class GameEngine {
     }
 
     public static PlayerState defaultPlayer() {
-        return new PlayerState(
-                100,
+        return defaultPlayer(CharacterStats.DEFAULT_AVERAGE);
+    }
+
+    public static PlayerState defaultPlayer(CharacterStats stats) {
+        return PlayerState.withStartingStats(
+                stats,
                 12,
                 List.of("brass_watch", "london_gazetteer"),
                 0, 0, 0
@@ -98,6 +105,10 @@ public class GameEngine {
                 "Arthur",
                 "Former Bow Street Runner",
                 "loyal, dryly skeptical",
+                NpcRegistry.ARTHUR_STATS,
+                NpcRegistry.ARTHUR_STATS.maxHealth(),
+                NpcRegistry.ARTHUR_STATS.maxHealth(),
+                NpcRegistry.ARTHUR_GENTLEMAN,
                 List.of("bulls_eye_lantern", "bobbies_truncheon")
         );
     }
@@ -106,16 +117,15 @@ public class GameEngine {
         return player;
     }
 
+    public void updatePlayer(PlayerState updated) {
+        this.player = Objects.requireNonNull(updated, "updated player must not be null");
+    }
+
     /**
-     * Teleports the player to new coordinates, preserving health, shillings, and inventory.
+     * Teleports the player to new coordinates, preserving stats, meters, shillings, and inventory.
      */
     public void teleportPlayer(int x, int y, int z) {
-        this.player = new PlayerState(
-                player.health(),
-                player.shillings(),
-                player.inventory(),
-                x, y, z
-        );
+        this.player = player.withCoordinates(x, y, z);
     }
 
     public CompanionState getCompanion() {
@@ -131,7 +141,14 @@ public class GameEngine {
     }
 
     public GmTools createGmTools() {
-        return new GmTools(spatialGraph, itemRepository, this::getPlayer);
+        return new GmTools(
+                spatialGraph,
+                itemRepository,
+                this::getPlayer,
+                this::updatePlayer,
+                this::getCompanion,
+                new NpcRegistry()
+        );
     }
 
     public RoomNode getCurrentRoom() {
@@ -229,13 +246,76 @@ public class GameEngine {
                 }
             }
             case "/inventory", "/inv" -> TurnResponse.notices(formatInventoryLines());
+            case "/stats", "/stat", "/status" -> TurnResponse.notices(formatStatsLines());
+            case "/use", "/drink", "/consume" -> handleUseItem(arg);
             case "/help" -> TurnResponse.notices(List.of(
-                    "[Meta-commands: /quicksave, /quickload, /save <name>, /load <name>, /inventory, /help, /quit]",
+                    "[Meta-commands: /stats, /inventory, /use <item>, /quicksave, /quickload, /save <name>, /load <name>, /help, /quit]",
                     "[Navigation: north, south, east, west, up, down]"
             ));
             case "/quit", "/exit" -> new TurnResponse(List.of("[Stepping back into the London fog. Farewell.]"), null, true);
             default -> TurnResponse.notice("[Unknown command: " + cmd + ". Type /help for options.]");
         };
+    }
+
+    private TurnResponse handleUseItem(String rawTarget) {
+        if (rawTarget == null || rawTarget.isBlank()) {
+            return TurnResponse.notice("[Usage: /use <item>]");
+        }
+        String query = normalizeKey(rawTarget);
+        String matchedId = null;
+        Item matchedItem = null;
+
+        for (String itemId : player.inventory()) {
+            Optional<Item> itemOpt = itemRepository.findById(itemId);
+            if (itemOpt.isPresent()) {
+                Item candidate = itemOpt.get();
+                if (normalizeKey(candidate.id()).equals(query)
+                        || normalizeKey(candidate.name()).equals(query)
+                        || normalizeKey(candidate.name()).contains(query)
+                        || normalizeKey(candidate.id()).contains(query)) {
+                    matchedId = itemId;
+                    matchedItem = candidate;
+                    break;
+                }
+            } else if (normalizeKey(itemId).equals(query)) {
+                matchedId = itemId;
+                break;
+            }
+        }
+
+        if (matchedId == null) {
+            return TurnResponse.notice("[You do not carry anything matching '" + rawTarget.trim() + "'.]");
+        }
+        if (matchedItem == null || matchedItem.meterEffects().isEmpty()) {
+            String displayName = matchedItem != null ? matchedItem.name() : matchedId;
+            return TurnResponse.notice("[" + displayName + " grants passive bonuses while carried and cannot be directly consumed.]");
+        }
+
+        int healthDelta = matchedItem.meterEffects().getOrDefault("health", 0);
+        int intoxDelta = matchedItem.meterEffects().getOrDefault("intoxication", 0);
+        int composureDelta = matchedItem.meterEffects().getOrDefault("composure", 0);
+        int gentlemanDelta = matchedItem.meterEffects().getOrDefault("gentleman", 0);
+
+        PlayerState before = player;
+        PlayerState after = before.withMetersAdjusted(healthDelta, intoxDelta, composureDelta, gentlemanDelta);
+        if (matchedItem.isConsumable()) {
+            List<String> updatedInventory = new ArrayList<>(after.inventory());
+            updatedInventory.remove(matchedId);
+            after = after.withInventory(updatedInventory);
+        }
+        this.player = after;
+
+        List<String> lines = new ArrayList<>();
+        lines.add("[Used " + matchedItem.name() + (matchedItem.isConsumable() ? " (consumed)" : "") + "]");
+        lines.add(String.format(
+                Locale.ROOT,
+                "  Health: %d -> %d/%d | Intoxication: %d -> %d/100 (%s) | Composure: %d -> %d/100 | Gentleman: %d%% -> %d%% (%s)",
+                before.health(), after.health(), after.maxHealth(),
+                before.intoxication(), after.intoxication(), after.intoxicationStateLabel(),
+                before.composure(), after.composure(),
+                before.gentleman(), after.gentleman(), after.gentlemanTierLabel()
+        ));
+        return TurnResponse.notices(lines);
     }
 
     private TurnResponse handleMove(SpatialGraph.Direction direction) {
@@ -261,12 +341,20 @@ public class GameEngine {
                 formatExits(room),
                 room.containers().isEmpty() ? "none" : String.join(", ", room.containers().keySet()),
                 formatItemList(room.floorItemIds()),
+                player.stats().formatCompact(),
                 player.health(),
+                player.maxHealth(),
+                player.intoxication() + "/100 (" + player.intoxicationStateLabel()
+                        + ", check penalty " + player.intoxicationPenalty() + ")",
+                player.composure(),
+                player.gentlemanFilterGuidance(),
                 player.shillings(),
                 formatItemList(player.inventory()),
+                formatActiveItemBonuses(player.inventory()),
                 companion.name(),
                 companion.archetype(),
                 companion.disposition(),
+                companion.stats().formatCompact(),
                 formatItemList(companion.inventory()),
                 narrativeMemory.formatForPrompt(),
                 playerInput
@@ -307,11 +395,66 @@ public class GameEngine {
 
     private List<String> formatInventoryLines() {
         List<String> lines = new ArrayList<>();
-        lines.add("[Player — Health: " + player.health() + " | Shillings: " + player.shillings() + "s]");
+        lines.add(String.format(
+                Locale.ROOT,
+                "[Player — Health: %d/%d | Intoxication: %d%% | Composure: %d%% | Gentleman: %d%% | Shillings: %ds]",
+                player.health(), player.maxHealth(),
+                player.intoxication(), player.composure(), player.gentleman(), player.shillings()
+        ));
         lines.add("  Bag: " + formatItemList(player.inventory()));
+        String bonuses = formatActiveItemBonuses(player.inventory());
+        if (!"none".equals(bonuses)) {
+            lines.add("  Item Bonuses: " + bonuses);
+        }
         lines.add("[" + companion.name() + " (" + companion.archetype() + ")]");
         lines.add("  Kit: " + formatItemList(companion.inventory()));
         return List.copyOf(lines);
+    }
+
+    private List<String> formatStatsLines() {
+        List<String> lines = new ArrayList<>();
+        lines.add("[Player Attributes (D&D 1-20, fixed)]");
+        lines.add("  " + player.stats().formatCompact());
+        lines.add("[Player Meters]");
+        lines.add(String.format(
+                Locale.ROOT,
+                "  Health: %d/%d | Intoxication: %d/100 (%s, check penalty %d) | Composure: %d/100",
+                player.health(), player.maxHealth(),
+                player.intoxication(), player.intoxicationStateLabel(), player.intoxicationPenalty(),
+                player.composure()
+        ));
+        lines.add(String.format(
+                Locale.ROOT,
+                "  Gentleman: %d%% (%s, social mod %s) | Shillings: %ds",
+                player.gentleman(), player.gentlemanTierLabel(),
+                CharacterStats.formatMod(player.gentlemanModifier()),
+                player.shillings()
+        ));
+        lines.add("  Active Item Bonuses: " + formatActiveItemBonuses(player.inventory()));
+        lines.add("[" + companion.name() + " (" + companion.archetype() + ") — Fixed Stats]");
+        lines.add("  " + companion.stats().formatCompact()
+                + " | Health: " + companion.health() + "/" + companion.maxHealth()
+                + " | Gentleman: " + companion.gentleman() + "%");
+        return List.copyOf(lines);
+    }
+
+    private String formatActiveItemBonuses(List<String> itemIds) {
+        if (itemIds == null || itemIds.isEmpty()) {
+            return "none";
+        }
+        Set<String> uniqueIds = new LinkedHashSet<>(itemIds);
+        List<String> parts = new ArrayList<>();
+        for (String id : uniqueIds) {
+            itemRepository.findById(id).ifPresent(item -> {
+                if (!item.statBonuses().isEmpty()) {
+                    String bonusList = item.statBonuses().entrySet().stream()
+                            .map(e -> e.getKey() + " " + CharacterStats.formatMod(e.getValue()))
+                            .collect(Collectors.joining(", "));
+                    parts.add(item.name() + " (" + bonusList + ")");
+                }
+            });
+        }
+        return parts.isEmpty() ? "none" : String.join("; ", parts);
     }
 
     private String formatItemList(List<String> itemIds) {
@@ -332,5 +475,9 @@ public class GameEngine {
         return room.exits().entrySet().stream()
                 .map(e -> e.getKey() + " -> " + e.getValue())
                 .collect(Collectors.joining(", "));
+    }
+
+    private static String normalizeKey(String raw) {
+        return raw.trim().toLowerCase(Locale.ROOT).replaceAll("[\\s-]+", "_");
     }
 }

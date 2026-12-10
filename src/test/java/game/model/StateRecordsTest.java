@@ -73,4 +73,27 @@ class StateRecordsTest {
         assertEquals(companion, decodedCompanion);
         assertEquals(turn, decodedTurn);
     }
+
+    @Test
+    void customStatsZeroMetersAndItemBonusesRoundTripThroughJackson() throws Exception {
+        CharacterStats custom = new CharacterStats(15, 13, 14, 11, 9);
+        PlayerState player = new PlayerState(
+                80, 120, 75, 0, 0, custom, 22,
+                List.of("victorian_skeleton_key", "talisker_whisky"), 3, 4, 0
+        );
+        Item item = new Item(
+                "custom_tonic", "Apothecary Tonic", List.of("medical", "consumable"), 2,
+                "Bitter restorative.", Map.of("medicine", 2), Map.of("health", 15, "intoxication", -10)
+        );
+
+        PlayerState decodedPlayer = objectMapper.readValue(objectMapper.writeValueAsString(player), PlayerState.class);
+        Item decodedItem = objectMapper.readValue(objectMapper.writeValueAsString(item), Item.class);
+
+        assertEquals(player, decodedPlayer);
+        assertEquals(0, decodedPlayer.gentleman());
+        assertEquals(0, decodedPlayer.composure());
+        assertEquals(item, decodedItem);
+        assertEquals(2, decodedItem.bonusFor("medicine"));
+        assertEquals(15, decodedItem.meterEffects().get("health"));
+    }
 }

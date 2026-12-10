@@ -220,14 +220,7 @@ public class SpatialGraph {
     public Optional<PlayerState> movePlayer(PlayerState player, String direction) {
         Objects.requireNonNull(player, "player must not be null");
         return move(player.x(), player.y(), player.z(), direction)
-                .map(dest -> new PlayerState(
-                        player.health(),
-                        player.shillings(),
-                        player.inventory(),
-                        dest.x(),
-                        dest.y(),
-                        dest.z()
-                ));
+                .map(dest -> player.withCoordinates(dest.x(), dest.y(), dest.z()));
     }
 
     private static String findExitTarget(Map<String, String> exits, Direction direction) {
