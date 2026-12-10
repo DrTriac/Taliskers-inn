@@ -17,6 +17,9 @@ import java.util.Optional;
  */
 public class SpatialGraph {
 
+    /**
+     * Cardinal and vertical movement directions mapped to 3D grid deltas.
+     */
     public enum Direction {
         NORTH(0, 1, 0),
         SOUTH(0, -1, 0),
@@ -51,6 +54,7 @@ public class SpatialGraph {
             return name().toLowerCase(Locale.ROOT);
         }
 
+        /** Parses full direction words or single-letter shortcuts (e.g. {@code n}, {@code north}). */
         public static Optional<Direction> parse(String raw) {
             if (raw == null || raw.isBlank()) {
                 return Optional.empty();
@@ -85,6 +89,7 @@ public class SpatialGraph {
         existingRooms.values().forEach(this::addRoom);
     }
 
+    /** Builds the canonical {@code x:y:z} lookup key used across rooms and saves. */
     public static String coordinateKey(int x, int y, int z) {
         return x + ":" + y + ":" + z;
     }
@@ -196,6 +201,8 @@ public class SpatialGraph {
             return Optional.empty();
         }
 
+        // When explicit exits are defined on the room, restrict movement to those declared passages
+        // (supporting both coordinate keys like "0:1:0" and room IDs like "wapping_alley").
         Map<String, String> exits = current.exits();
         if (!exits.isEmpty()) {
             String target = findExitTarget(exits, direction);
@@ -211,6 +218,7 @@ public class SpatialGraph {
                     .findFirst();
         }
 
+        // Otherwise allow free grid traversal to an adjacent populated coordinate
         return Optional.ofNullable(rooms.get(stepCoordinate(x, y, z, direction)));
     }
 

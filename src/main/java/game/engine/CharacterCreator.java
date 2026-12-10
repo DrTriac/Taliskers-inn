@@ -79,6 +79,7 @@ public final class CharacterCreator {
                     CUSTOM_POINT_BUDGET, CUSTOM_MIN_STAT, CUSTOM_MAX_STAT);
             out.flush();
 
+            // Allocate the first four attributes interactively; the final stat receives the remainder
             int str = readBoundedStat(promptFn, out, "Strength", 4, remaining);
             remaining -= str;
             int dex = readBoundedStat(promptFn, out, "Dexterity", 3, remaining);
@@ -99,6 +100,10 @@ public final class CharacterCreator {
         }
     }
 
+    /**
+     * Prompts for one stat while ensuring enough budget remains (or isn't exceeded)
+     * for all subsequent stats to stay within {@code [CUSTOM_MIN_STAT, CUSTOM_MAX_STAT]}.
+     */
     private static int readBoundedStat(
             Function<String, String> promptFn,
             PrintWriter out,

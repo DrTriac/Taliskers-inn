@@ -55,12 +55,15 @@ public class Main {
             AttributedStyle.DEFAULT.foreground(AttributedStyle.WHITE).faint();
 
     public static void main(String[] args) throws IOException {
+        // 1. Core deterministic engine repositories and state managers
         ItemRepository itemRepository = new ItemRepository();
         SpatialGraph spatialGraph = new SpatialGraph(itemRepository);
         SaveManager saveManager = new SaveManager();
         NarrativeMemory narrativeMemory = new NarrativeMemory();
         CompanionState arthur = GameEngine.defaultCompanion();
 
+        // Mutable single-element holder lets GmTools lazily read/update the active engine
+        // even though GmTools is constructed before GameEngine (which depends on gmService).
         final GameEngine[] engineRef = new GameEngine[1];
         GmTools gmTools = new GmTools(
                 spatialGraph,
@@ -71,10 +74,11 @@ public class Main {
                 new NpcRegistry()
         );
 
+        // 2. Game Master service (live LLM if configured, deterministic offline stub otherwise)
         String apiKey = resolveApiKey();
         GameMasterService gmService = buildGameMasterService(apiKey, gmTools);
 
-        // World generation agent (LLM-powered cartography)
+        // 3. World generation cartography agent (LLM proposals guarded by validator, or offline templates)
         NodeStore nodeStore = new NodeStore("data/world_nodes.jsonl");
         WorldAgent worldAgent;
         try {
@@ -87,7 +91,7 @@ public class Main {
             System.out.println("[WorldAgent ready — template mode (no API key) | nodes: " + worldAgent.nodeCount() + "]");
         }
 
-        // API health check — verify LLM connectivity before launching
+        // 4. Startup LLM connectivity check (fail fast on invalid keys or unreachable endpoints)
         if (apiKey != null) {
             String provider = isOpenAiKey() ? "OpenAI" : "Gemini";
             System.out.print("[Checking " + provider + " API connectivity...]");
@@ -120,6 +124,7 @@ public class Main {
             }
         }
 
+        // 5. Interactive JLine terminal session, character creation, and opening scene
         try (Terminal terminal = TerminalBuilder.builder().system(true).build()) {
             LineReader reader = LineReaderBuilder.builder().terminal(terminal).build();
             PrintWriter out = terminal.writer();
@@ -132,6 +137,7 @@ public class Main {
             printNotice(out, "[Type /help for meta-commands (/stats, /inventory, /use, /quicksave, /quickload, /save, /load, /quit)]");
             out.println();
 
+            // Prompt the player to choose a preset or allocate custom D&D 1-20 attributes
             PlayerState initialPlayer;
             try {
                 initialPlayer = CharacterCreator.runCreation(reader::readLine, out);
@@ -162,6 +168,10 @@ public class Main {
         }
     }
 
+    /**
+     * Reads player commands in a loop, delegating meta-commands and directions to {@link GameEngine}
+     * and rendering GM narration and travel intents.
+     */
     private static void runGameLoop(LineReader reader, PrintWriter out, GameEngine engine, WorldAgent worldAgent) {
         while (true) {
             String input;
@@ -201,6 +211,7 @@ public class Main {
         }
     }
 
+    /** Prints objective GM narration followed by optional companion dialogue. */
     private static void renderGmResult(PrintWriter out, String companionName, GmTurnResult result) {
         if (!result.narration().isBlank()) {
             printNarration(out, result.narration());
@@ -231,8 +242,8 @@ public class Main {
         out.println(new AttributedStringBuilder().style(SUBTLE_STYLE).append(text).toAnsi());
     }
 
+    /** Resolves an LLM API key from environment variables, preferring OpenAI then Gemini. */
     private static String resolveApiKey() {
-        // Prefer OpenAI; fall back to Gemini
         String key = System.getenv("OPENAI_API_KEY");
         if (key != null && !key.isBlank()) {
             return key.trim();
@@ -251,6 +262,7 @@ public class Main {
         return key != null && !key.isBlank();
     }
 
+    /** Builds either a live LangChain4j Game Master or a deterministic offline fallback stub. */
     private static GameMasterService buildGameMasterService(String apiKey, GmTools gmTools) {
         if (apiKey != null) {
             ChatModel chatModel;
@@ -279,6 +291,7 @@ public class Main {
             return GameMasterService.create(chatModel, gmTools);
         }
 
+        // Offline mode: keeps meta-commands and movement usable without any API key
         return (district, roomTitle, coordinates, roomDescription, exits, containers, floorItems,
                 playerStats, playerHealth, playerMaxHealth, playerIntoxication, playerComposure,
                 playerGentleman, playerShillings, playerInventory, playerItemBonuses,

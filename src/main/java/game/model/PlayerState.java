@@ -86,6 +86,10 @@ public record PlayerState(
         );
     }
 
+    /**
+     * Jackson deserializer using boxed {@link Integer} fields so legacy saves missing newer
+     * meter fields default cleanly while explicit {@code 0} values are preserved.
+     */
     @JsonCreator
     static PlayerState fromJson(
             @JsonProperty("health") int health,
@@ -128,6 +132,7 @@ public record PlayerState(
         return Math.max(min, Math.min(max, value));
     }
 
+    /** Returns a copy of this player moved to new world coordinates. */
     public PlayerState withCoordinates(int newX, int newY, int newZ) {
         return new PlayerState(
                 health, maxHealth, intoxication, composure, gentleman, stats,
@@ -135,6 +140,7 @@ public record PlayerState(
         );
     }
 
+    /** Returns a copy of this player with an updated inventory list. */
     public PlayerState withInventory(List<String> newInventory) {
         return new PlayerState(
                 health, maxHealth, intoxication, composure, gentleman, stats,
@@ -189,6 +195,7 @@ public record PlayerState(
         return -3;
     }
 
+    /** Human-readable sobriety tier for UI and prompt output. */
     public String intoxicationStateLabel() {
         if (intoxication < 20) {
             return "Sober";
@@ -202,6 +209,7 @@ public record PlayerState(
         return "Heavily Intoxicated";
     }
 
+    /** Returns the social-polish tier label corresponding to the player's Gentleman percentage. */
     public String gentlemanTierLabel() {
         if (gentleman >= 91) {
             return "Elite & Royal Court Etiquette";
@@ -221,6 +229,10 @@ public record PlayerState(
         return "Unfiltered & Disheveled";
     }
 
+    /**
+     * Formats prompt instructions telling the Game Master how heavily to filter and adapt
+     * what the player typed based on their current Gentleman percentage.
+     */
     public String gentlemanFilterGuidance() {
         if (gentleman >= 91) {
             return gentleman + "% (" + gentlemanTierLabel()

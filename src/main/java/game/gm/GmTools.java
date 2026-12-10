@@ -202,10 +202,12 @@ public class GmTools {
         int statMod;
         int intoxPenalty = 0;
 
+        // Social/etiquette skills use the dynamic Gentleman meter (-5..+5) instead of a fixed D&D stat
         if (isGentlemanCheck(attrKey)) {
             statMod = Math.floorDiv(resolved.gentleman() - 50, 10);
         } else {
             statMod = resolved.stats().modifierFor(safeAttribute).orElse(0);
+            // Intoxication dulls coordination, awareness, and reasoning (DEX, WIS, INT)
             Optional<CharacterStats.Stat> governed = CharacterStats.Stat.resolve(safeAttribute);
             if (governed.isPresent() && resolved.intoxicationPenalty() != 0) {
                 CharacterStats.Stat stat = governed.get();
@@ -220,6 +222,7 @@ public class GmTools {
         int itemBonus = computeItemBonus(resolved.inventory(), safeAttribute);
         int total = roll + statMod + itemBonus + intoxPenalty;
 
+        // Natural 20 and natural 1 remain critical outcomes regardless of modifiers
         String outcome;
         if (roll == 20) {
             outcome = "CRITICAL_SUCCESS";
@@ -290,6 +293,10 @@ public class GmTools {
         );
     }
 
+    /**
+     * Sums passive bonuses from carried items for the requested skill/attribute.
+     * Duplicate item IDs are deduplicated so carrying multiples of the same tool does not stack.
+     */
     public int computeItemBonus(List<String> inventory, String attributeOrSkill) {
         if (inventory == null || inventory.isEmpty() || attributeOrSkill == null || attributeOrSkill.isBlank()) {
             return 0;
@@ -305,6 +312,7 @@ public class GmTools {
         return bonus;
     }
 
+    /** Formats a human-readable summary of all passive stat/skill bonuses granted by carried items. */
     public String formatActiveItemBonuses(List<String> inventory) {
         if (inventory == null || inventory.isEmpty()) {
             return "none";
@@ -324,6 +332,10 @@ public class GmTools {
         return parts.isEmpty() ? "none" : String.join("; ", parts);
     }
 
+    /**
+     * Resolves an actor string to live stats and inventory:
+     * player -&gt; active companion -&gt; fixed {@link NpcRegistry} profile -&gt; average defaults.
+     */
     private ResolvedActor resolveActor(String actor) {
         String norm = normalizeKey(actor);
         if (norm.equals("player") || norm.equals("you") || norm.equals("self") || norm.equals("protagonist")) {

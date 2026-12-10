@@ -52,6 +52,10 @@ public record CompanionState(
         );
     }
 
+    /**
+     * Jackson deserializer using boxed {@link Integer} fields so legacy saves without
+     * companion stats/meters fall back to fixed archetype defaults.
+     */
     @JsonCreator
     static CompanionState fromJson(
             @JsonProperty("name") String name,
@@ -95,6 +99,7 @@ public record CompanionState(
         return PlayerState.DEFAULT_GENTLEMAN;
     }
 
+    /** d20 social modifier derived from the companion's fixed Gentleman bearing. */
     public int gentlemanModifier() {
         return Math.floorDiv(gentleman - 50, 10);
     }

@@ -55,6 +55,10 @@ public record Item(
         return new Item(id, name, tags, rarity, description, statBonuses, meterEffects);
     }
 
+    /**
+     * Returns {@code true} when consuming/using this item removes one copy from inventory.
+     * Ignored by Jackson so the derived property is not serialized into JSON.
+     */
     @JsonIgnore
     public boolean isConsumable() {
         return tags.stream().anyMatch(tag -> "consumable".equalsIgnoreCase(tag));
@@ -68,10 +72,12 @@ public record Item(
             return 0;
         }
         String key = normalizeKey(attributeOrSkill);
+        // 1. Prefer an exact skill/attribute key match (e.g. "lockpicking")
         Integer direct = statBonuses.get(key);
         if (direct != null) {
             return direct;
         }
+        // 2. Otherwise fall back to bonuses keyed by the governing D&D stat ("dexterity" / "dex")
         return CharacterStats.Stat.resolve(key)
                 .map(stat -> {
                     Integer byName = statBonuses.get(stat.displayName().toLowerCase(Locale.ROOT));

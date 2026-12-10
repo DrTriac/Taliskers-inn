@@ -229,6 +229,7 @@ public class WorldAgent {
                                          int suggestedX, int suggestedY, int suggestedZ,
                                          String entryDirection) {
 
+        // 1. Try LLM proposal first (if configured), otherwise start from deterministic template
         Optional<WorldNode> llmNode = Optional.empty();
         if (llmProposer != null) {
             String prompt = buildLLMPrompt(request, parent, suggestedX, suggestedY, suggestedZ, entryDirection);
@@ -241,6 +242,7 @@ public class WorldAgent {
         WorldNode candidate = llmNode.orElseGet(() -> proposeWithTemplate(request, parent,
                 suggestedX, suggestedY, suggestedZ, entryDirection));
 
+        // 2. Enforce rules strictly: validate -> auto-correct -> template fallback
         GenerationValidator.ValidationResult result = validator.validateNode(candidate, store.all());
         if (!result.valid()) {
             candidate = autoCorrect(candidate, result.errors());
@@ -260,6 +262,7 @@ public class WorldAgent {
         return candidate;
     }
 
+    /** Repairs common validator rejections (anachronisms or coordinate collisions) in place. */
     private WorldNode autoCorrect(WorldNode node, List<String> errors) {
         WorldNode corrected = node;
         for (String error : errors) {

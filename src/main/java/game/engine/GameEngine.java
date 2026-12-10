@@ -34,6 +34,10 @@ import java.util.stream.Collectors;
  */
 public class GameEngine {
 
+    /**
+     * Immutable outcome of processing one player input line: deterministic notices,
+     * optional LLM Game Master output, and whether the session should exit.
+     */
     public record TurnResponse(
             List<String> notices,
             GmTurnResult gmResult,
@@ -87,10 +91,12 @@ public class GameEngine {
         this.inGameTime = INITIAL_IN_GAME_TIME;
     }
 
+    /** Creates a starting player with average (all-10) D&amp;D stats and baseline gear. */
     public static PlayerState defaultPlayer() {
         return defaultPlayer(CharacterStats.DEFAULT_AVERAGE);
     }
 
+    /** Creates a starting player using the chosen D&amp;D 1-20 attributes and average baseline meters. */
     public static PlayerState defaultPlayer(CharacterStats stats) {
         return PlayerState.withStartingStats(
                 stats,
@@ -100,6 +106,7 @@ public class GameEngine {
         );
     }
 
+    /** Creates Arthur, the companion with fixed Bow Street Runner stats. */
     public static CompanionState defaultCompanion() {
         return new CompanionState(
                 "Arthur",
@@ -117,6 +124,7 @@ public class GameEngine {
         return player;
     }
 
+    /** Replaces the active {@link PlayerState} snapshot (used by engine commands and {@link GmTools}). */
     public void updatePlayer(PlayerState updated) {
         this.player = Objects.requireNonNull(updated, "updated player must not be null");
     }
@@ -140,6 +148,7 @@ public class GameEngine {
         return narrativeMemory;
     }
 
+    /** Builds a {@link GmTools} instance bound to this engine's live player and companion state. */
     public GmTools createGmTools() {
         return new GmTools(
                 spatialGraph,
@@ -151,6 +160,7 @@ public class GameEngine {
         );
     }
 
+    /** Returns the {@link RoomNode} at the player's current coordinates. */
     public RoomNode getCurrentRoom() {
         return spatialGraph.getRoomForPlayer(player)
                 .orElseThrow(() -> new IllegalStateException(
@@ -185,6 +195,8 @@ public class GameEngine {
         }
         String trimmed = rawInput.trim();
 
+        // Split-brain boundary: slash commands and cardinal movement stay 100% deterministic
+        // and never spend an LLM turn.
         if (trimmed.startsWith("/")) {
             return handleMetaCommand(trimmed);
         }
@@ -197,6 +209,7 @@ public class GameEngine {
         return handleNarrativeTurn(trimmed);
     }
 
+    /** Dispatches deterministic {@code /command} utilities (saves, stats, inventory, item use). */
     private TurnResponse handleMetaCommand(String commandLine) {
         String[] parts = commandLine.split("\\s+", 2);
         String cmd = parts[0].toLowerCase(Locale.ROOT);
@@ -257,6 +270,10 @@ public class GameEngine {
         };
     }
 
+    /**
+     * Resolves {@code /use <item>} against carried items, applying any meter effects
+     * (Health, Intoxication, Composure, Gentleman) and removing consumable items.
+     */
     private TurnResponse handleUseItem(String rawTarget) {
         if (rawTarget == null || rawTarget.isBlank()) {
             return TurnResponse.notice("[Usage: /use <item>]");
@@ -265,6 +282,7 @@ public class GameEngine {
         String matchedId = null;
         Item matchedItem = null;
 
+        // Match by exact ID/name first, then normalized substring against items in the player's bag
         for (String itemId : player.inventory()) {
             Optional<Item> itemOpt = itemRepository.findById(itemId);
             if (itemOpt.isPresent()) {
@@ -299,6 +317,7 @@ public class GameEngine {
         PlayerState before = player;
         PlayerState after = before.withMetersAdjusted(healthDelta, intoxDelta, composureDelta, gentlemanDelta);
         if (matchedItem.isConsumable()) {
+            // Remove only a single stack/copy of the consumed item
             List<String> updatedInventory = new ArrayList<>(after.inventory());
             updatedInventory.remove(matchedId);
             after = after.withInventory(updatedInventory);
@@ -318,6 +337,7 @@ public class GameEngine {
         return TurnResponse.notices(lines);
     }
 
+    /** Moves the player one step in {@code direction} if the spatial graph permits it. */
     private TurnResponse handleMove(SpatialGraph.Direction direction) {
         Optional<PlayerState> moved = spatialGraph.movePlayer(player, direction.key());
         if (moved.isEmpty()) {
@@ -331,6 +351,7 @@ public class GameEngine {
         return TurnResponse.notices(lines);
     }
 
+    /** Sends grounded scene, stats, meters, and memory context to the AI Game Master and records the turn. */
     private TurnResponse handleNarrativeTurn(String playerInput) {
         RoomNode room = getCurrentRoom();
         GmTurnResult result = gameMasterService.processTurn(
@@ -363,6 +384,7 @@ public class GameEngine {
         return TurnResponse.narrative(result);
     }
 
+    /** Captures a full immutable save snapshot of the player, companion, map, and memory. */
     private GameSavePayload buildSavePayload(SaveType saveType, String slotName) {
         RoomNode room = getCurrentRoom();
         String location = room.district() + " — " + room.title()
@@ -385,6 +407,7 @@ public class GameEngine {
         );
     }
 
+    /** Restores live engine state in-place from a deserialized save payload. */
     private void applyLoadedPayload(GameSavePayload payload) {
         this.player = payload.player();
         this.companion = payload.companion();

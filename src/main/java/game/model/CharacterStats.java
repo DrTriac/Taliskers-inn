@@ -20,6 +20,10 @@ public record CharacterStats(
 
     public static final CharacterStats DEFAULT_AVERAGE = new CharacterStats(10, 10, 10, 10, 10);
 
+    /**
+     * Core D&amp;D-style attributes (Charisma is intentionally omitted in favor of the
+     * dynamic Gentleman percentage meter on {@link PlayerState}).
+     */
     public enum Stat {
         STRENGTH("Strength", "STR"),
         DEXTERITY("Dexterity", "DEX"),
@@ -44,7 +48,7 @@ public record CharacterStats(
         }
 
         /**
-         * Maps a D&D attribute name or common Victorian skill name to its governing {@link Stat}.
+         * Maps a D&amp;D attribute name or common Victorian skill name to its governing {@link Stat}.
          */
         public static Optional<Stat> resolve(String rawAttributeOrSkill) {
             if (rawAttributeOrSkill == null || rawAttributeOrSkill.isBlank()) {
@@ -84,7 +88,7 @@ public record CharacterStats(
     }
 
     /**
-     * Standard D&D d20 modifier: {@code floor((score - 10) / 2)}.
+     * Standard D&amp;D d20 modifier: {@code floor((score - 10) / 2)}.
      */
     public static int modifier(int score) {
         return Math.floorDiv(score - 10, 2);
@@ -129,6 +133,7 @@ public record CharacterStats(
         return Math.max(20, 100 + (constitution - 10) * 5);
     }
 
+    /** Formats all five D&amp;D scores and modifiers on one compact line for prompts and {@code /stats}. */
     public String formatCompact() {
         return String.format(
                 Locale.ROOT,
@@ -141,6 +146,7 @@ public record CharacterStats(
         );
     }
 
+    /** Formats a signed modifier string (e.g. {@code +2}, {@code +0}, {@code -1}). */
     public static String formatMod(int mod) {
         return mod >= 0 ? "+" + mod : Integer.toString(mod);
     }

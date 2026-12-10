@@ -16,6 +16,7 @@ public class NarrativeMemory {
 
     public static final int DEFAULT_MAX_TURNS = 6;
 
+    /** Single recorded turn entry containing player action, GM narration, and companion dialogue. */
     public record TurnEntry(
             int turnNumber,
             String playerInput,
@@ -28,6 +29,7 @@ public class NarrativeMemory {
             companionDialogue = companionDialogue == null ? "" : companionDialogue;
         }
 
+        /** Formats this turn into a compact single-line summary for the LLM prompt. */
         public String formatLine() {
             StringBuilder sb = new StringBuilder();
             sb.append("Turn ").append(turnNumber)
@@ -57,6 +59,7 @@ public class NarrativeMemory {
         this.maxTurns = maxTurns;
     }
 
+    /** Appends a completed GM turn and evicts the oldest entry when exceeding {@code maxTurns}. */
     public synchronized void recordTurn(String playerInput, GmTurnResult result) {
         Objects.requireNonNull(result, "result must not be null");
         recordTurn(playerInput, result.narration(), result.companionDialogue());
@@ -66,6 +69,7 @@ public class NarrativeMemory {
         turnCounter++;
         TurnEntry entry = new TurnEntry(turnCounter, playerInput, narration, companionDialogue);
         recentTurns.addLast(entry);
+        // Keep prompt context bounded to the most recent N turns
         while (recentTurns.size() > maxTurns) {
             recentTurns.removeFirst();
         }
@@ -91,6 +95,7 @@ public class NarrativeMemory {
         this.rollingSummary = rollingSummary == null ? "" : rollingSummary;
     }
 
+    /** Records a unique clue discovered by the player so the GM remembers confirmed facts. */
     public synchronized void addClue(String clue) {
         if (clue != null && !clue.isBlank() && !discoveredClues.contains(clue.trim())) {
             discoveredClues.add(clue.trim());
@@ -108,6 +113,7 @@ public class NarrativeMemory {
         turnCounter = 0;
     }
 
+    /** Renders the rolling summary, confirmed clues, and recent turns for the GM prompt. */
     public synchronized String formatForPrompt() {
         if (rollingSummary.isBlank() && recentTurns.isEmpty() && discoveredClues.isEmpty()) {
             return "No prior turns recorded.";
@@ -125,6 +131,7 @@ public class NarrativeMemory {
         return sb.toString().trim();
     }
 
+    /** Converts mutable in-memory turn history into an immutable {@link game.model.NarrativeMemory} save DTO. */
     public synchronized game.model.NarrativeMemory toSaveSnapshot() {
         List<String> serializedTurns = recentTurns.stream()
                 .map(TurnEntry::formatLine)
@@ -132,6 +139,7 @@ public class NarrativeMemory {
         return new game.model.NarrativeMemory(rollingSummary, serializedTurns, discoveredClues);
     }
 
+    /** Rebuilds live memory from a loaded save snapshot, retaining up to {@value #DEFAULT_MAX_TURNS} turns. */
     public static NarrativeMemory fromSaveSnapshot(game.model.NarrativeMemory snapshot) {
         NarrativeMemory memory = new NarrativeMemory(DEFAULT_MAX_TURNS);
         if (snapshot == null) {

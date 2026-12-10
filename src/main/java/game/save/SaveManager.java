@@ -158,6 +158,10 @@ public class SaveManager {
         }
     }
 
+    /**
+     * Atomically writes GZIP-compressed JSON by staging into a temporary file first,
+     * preventing half-written save files if a crash occurs mid-write.
+     */
     private void writeCompressed(Path target, GameSavePayload state) {
         try {
             Files.createDirectories(savesDirectory);
@@ -170,6 +174,7 @@ public class SaveManager {
                 Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING, StandardCopyOption.ATOMIC_MOVE);
             } catch (IOException moveOrWriteFailure) {
                 try {
+                    // Fallback when filesystem does not support ATOMIC_MOVE across mounts
                     Files.move(tempFile, target, StandardCopyOption.REPLACE_EXISTING);
                 } catch (IOException ignored) {
                     Files.deleteIfExists(tempFile);
@@ -181,6 +186,7 @@ public class SaveManager {
         }
     }
 
+    /** Picks the first unused autosave slot, or the slot after the most recently modified file. */
     private static int determineInitialAutosaveSlot(Path savesDirectory) {
         if (!Files.exists(savesDirectory)) {
             return 1;
@@ -205,6 +211,7 @@ public class SaveManager {
         return (newestSlot % AUTOSAVE_SLOTS) + 1;
     }
 
+    /** Rejects path traversal attempts and normalizes manual save names into {@code <name>.sav}. */
     private static String sanitizeManualSaveName(String name) {
         if (name == null || name.isBlank()) {
             throw new IllegalArgumentException("Save name must not be null or blank");

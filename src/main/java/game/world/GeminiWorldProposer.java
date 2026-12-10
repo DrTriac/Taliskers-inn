@@ -43,6 +43,7 @@ public class GeminiWorldProposer implements Function<String, Optional<String>> {
             }
             return Optional.of(content.trim());
         } catch (Exception e) {
+            // Returning empty lets WorldAgent fall back to deterministic templates safely
             return Optional.empty();
         }
     }

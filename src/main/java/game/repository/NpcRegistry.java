@@ -74,10 +74,15 @@ public class NpcRegistry {
         profilesById.put(normalize(profile.id()), profile);
     }
 
+    /** Returns all registered fixed-stat NPC profiles in insertion order. */
     public List<NpcProfile> findAll() {
         return List.copyOf(profilesById.values());
     }
 
+    /**
+     * Looks up a fixed NPC profile by ID, exact display name, or partial name match
+     * (e.g. {@code "Thorne"} matches {@code "Inspector Thorne"}).
+     */
     public Optional<NpcProfile> findByActorName(String actor) {
         if (actor == null || actor.isBlank()) {
             return Optional.empty();
