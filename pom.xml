@@ -18,6 +18,7 @@
         <langchain4j.version>1.24.1</langchain4j.version>
         <jackson.version>2.23.0</jackson.version>
         <jline.version>4.7.0</jline.version>
+        <javafx.version>21.0.5</javafx.version>
         <junit.version>5.14.4</junit.version>
     </properties>
 
@@ -58,6 +59,13 @@
             <version>${jline.version}</version>
         </dependency>
 
+        <!-- JavaFX 21 desktop UI -->
+        <dependency>
+            <groupId>org.openjfx</groupId>
+            <artifactId>javafx-controls</artifactId>
+            <version>${javafx.version}</version>
+        </dependency>
+
         <!-- JUnit 5 for unit tests -->
         <dependency>
             <groupId>org.junit.jupiter</groupId>
@@ -82,6 +90,14 @@
                 <groupId>org.apache.maven.plugins</groupId>
                 <artifactId>maven-surefire-plugin</artifactId>
                 <version>3.5.3</version>
+            </plugin>
+            <plugin>
+                <groupId>org.openjfx</groupId>
+                <artifactId>javafx-maven-plugin</artifactId>
+                <version>0.0.8</version>
+                <configuration>
+                    <mainClass>game.ui.TaliskersFxApp</mainClass>
+                </configuration>
             </plugin>
         </plugins>
     </build>

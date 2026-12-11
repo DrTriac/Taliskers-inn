@@ -54,6 +54,12 @@ mvn package
 
 ### Run
 
+**Desktop UI (JavaFX):**
+```bash
+mvn javafx:run
+```
+
+**Terminal CLI:**
 ```bash
 CP="target/classes:$(mvn -q dependency:build-classpath -Dmdep.outputFile=/tmp/cp.txt && cat /tmp/cp.txt)"
 java -cp "$CP" game.Main
